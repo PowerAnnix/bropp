@@ -1,0 +1,154 @@
+# bropp 开发日志
+
+> 记录 bropp 的开发流程、关键决策与测试结果。版本历史见 [CHANGELOG.md](./CHANGELOG.md)，待办想法见 [DevelopingNotes.md](./DevelopingNotes.md)。
+
+## 项目概况
+
+- **目标**：取代 paru / yay，做一个易用、简单、可扩展、多源、可审查的 Arch 辅助包管理工具。
+- **当前版本**：`0.1.6`（开发测试阶段，0.2.0 转正式）
+- **位置**：`/home/sunzy/项目/bropp`
+- **技术栈**：Python 3.13（`uv` 管理）+ typer + rich + httpx；hatchling 打包；pytest 测试
+
+## 架构一览
+
+```
+src/bropp/
+├── cli.py        # 入口：9 命令 + pacman flag 翻译 + --version
+├── config.py     # 配置读取（schema 默认值 + 深合并）
+├── settings.py   # 集中配置 schema（default/type/help/tier 三档）
+├── state.py      # 状态库：JSON、版本化、原子写入
+├── models.py     # Source 枚举（official/flatpak/aur/converted/built/wine）+ PackageRecord
+├── llm.py        # LLM 抽象层（OpenAI 兼容接口），complete + chat（多轮）
+├── agent.py      # 有界 agent：白名单工具 + 步数上限 + 可中止
+├── net.py        # 代理：proxy_url / subprocess_env / make_client
+├── paths.py      # XDG data/cache/config 路径
+├── util.py       # run()：封装 subprocess，永不抛异常，支持 stdin/env
+├── decide.py     # 渠道决策（官方 → AUR；flatpak 仅显式）
+├── rank.py       # 搜索结果相关度排序（纯确定性打分）
+├── score.py      # AUR 综合评分：三层信号 → 综合信任分 + 建议等级
+├── render.py     # 无框渲染：:: / -> / warning / error 标记，防 markup 注入
+├── execute.py    # 确认闸门 + run_live（透传输出）
+├── commands/     # search ✅ / install ✅ / inventory ✅ / config ✅ / status ✅ / remove ✅ / update ✅ / adinstall 占位
+├── sources/      # official ✅ / aur ✅ / flatpak ✅（search/info/foreign + 纯解析函数）
+├── checks/       # git_checks / metadata / pkgbuild 确定性检查
+├── skills/       # review_pkgbuild.md（markdown 指令模板）
+└── review/       # base（Reviewer 接口）+ direct（DirectReviewer）
+```
+
+一次请求的数据流：`cli.py → commands/* → sources/decide/checks/review/execute → state + render`。
+
+## 开发进程（按里程碑）
+
+### M0 — 项目骨架
+- 建目录树、`pyproject.toml`、`README.md`、`DevelopingNotes.md`。
+- `cli.py`：注册 8 个命令 + pacman 风格 flag 翻译层。
+- `models.py`（`Source` 枚举 + `PackageRecord`）、`state.py`（JSON 状态库 + 原子写入）、`config.py`。
+- 跑通 `bropp --help`、flag 翻译、状态库读写自测。
+
+### M1 — inventory 命令
+- `sources/aur.py`（`pacman -Qm` 解析）、`sources/official.py`（`pacman -Si`）、`sources/flatpak.py`。
+- `commands/inventory.py`：盘点外来包 + 播种状态库（只读，零风险）。
+- 实测本机 102 个外来包入库。
+
+### M2 — AI 审查层（关键转折：弃 pi，改 LLM 直连）
+- 最初调研 pi agent（`pi-coding-agent`），发现它是 TypeScript CLI + agent 运行时，无法"内嵌"进 Python。
+- 决定：**直接调 LLM 的 OpenAI 兼容接口**（httpx），砍掉 Node/pi 运行时。
+- 实现 `llm.py`、`review/base.py`（接口）、`review/direct.py`（`DirectReviewer`）、`skills/`（markdown 模板）。
+- 明确：**不引入 agent 循环**，复杂路径用"确定性流水线 + 单次 LLM + 有界重试"，模型始终无工具。
+  > 注：此定案已于 2026-08-14 修订——探索型任务改用「有界 agent + 白名单工具」，见下方「2026-08-14 定案调整」。
+
+### M3 — search 命令
+- 三渠道各实现 `search()` + 纯解析函数（`pacman -Ss` / AUR RPC / `flatpak search`）。
+- `commands/search.py` 按 `sources` 开关聚合三渠道。
+- 区分"无结果"与"搜索失败"。
+
+### 贯穿性改进
+- `Source` 枚举收敛为 official/flatpak/aur/converted/built + 级别标签。
+- 网络代理：`[network] proxy` + `net.py`。
+- 弃用 rich 表格，改无框 pacman 风格输出 + `::`/`->`/`warning:`/`error:` 标记。
+- `config.load()` 深合并；`--version` 显示版本。
+
+### M4 — install 命令（安全关键路径）
+- `decide.py`（渠道决策）+ `aur.info()`（精确查询）。
+- `checks/`：git（提交的二进制 ELF / 单 commit）、metadata（孤儿/票数/过期）、pkgbuild（危险模式正则）。
+- `execute.py`：确认闸门 + `run_live`。
+- `commands/install.py` 串联：官方/Flatpak/AUR 三分支；AUR 走「clone → 检查 → AI 审查 → 报告 → 确认 → makepkg」，装完写状态库（source_hash 供 update 对比）。
+- 修复：install.py 的 `run` 遮蔽 `util.run` 的 bug。
+
+### M5 — 配置化（一切可掌控）
+- `settings.py`：20 项集中 schema，每项 default/type/help/tier（normal/advanced/danger 三档）。
+- `config.load()` 改用 schema 默认值 + 深合并。
+- `bropp config` 命令：查看生效配置 / `--dump` 生成带注释示例 / `--path`。
+- 魔法数字全部接线到配置（超时、温度、重试次数、搜索条数、flag 映射等）。
+
+### M6 — status 命令
+- `commands/status.py`：读状态库按 source 分组展示；`status <pkg>` 单包详情。
+- 系统对齐：`official.is_installed()` + `flatpak.installed_apps()` 交叉核对，标出"系统已卸载"漂移。
+- 补 `tests/test_state.py`；`state.load()` 容忍损坏 JSON。
+
+### M7 — remove 命令
+- `commands/remove.py`：从状态库查渠道（回退 `decide`）→ `sudo pacman -Rns` / `flatpak uninstall` → 清理状态库。
+- 预留 `.BROREMOVE`（adinstall 生成的移除脚本，供 converted/built 包清理 pacman 追踪不到的副作用）。
+
+### M8 — update 命令（核心）
+- `commands/update.py`：官方委托 `sudo pacman -Syu`；AUR 遍历状态库 → `aur.info_batch()` 批量查版本 → 有更新才 clone → 算 `source_hash` → 变了才 checks + AI 审查 → 报告 → 确认 → `makepkg -si` → 更新状态库。
+
+### 2026-08-14 — 定案调整（AUR 谨慎评分 + 安全模型修订）
+
+- **AUR 定位调整（谨慎处理 + 综合评分）**：明确 AUR 是「不舍弃、但谨慎处理」的渠道——用「确定性检查 + 元数据信号 + AI 审查」给每个 AUR 包打综合信任分，据此给「推荐/谨慎/不建议」建议，把决定权留给用户。converted/built 仍是最后手段。最终目的是「安全前提下的最大便利」，而非「全部自己构建」。
+- **安全模型修订**：原「不引入 agent 循环」升级为「有界 agent + 白名单工具」。探索型任务（找下载链接、判断构建类型）单次无工具调用不够（如网易云 wine：动态 .exe 链接、编排 .BROPBUILD、更新/移除脚本）。修订为：白名单工具（搜索/抓取/下载/只读命令/生成脚本）+ 步数上限 + 可中止 + 写权限仅限缓存；**执行域（makepkg/wine/pacman）永远不在 agent 工具之列**。
+- **Source 枚举扩展**：新增 `wine`（Windows 应用经 wine 安装）。
+- **构建类型（platform）抽象**：convert-deb / convert-npm / build-source / wine / aur-extract，作为 adsearch↔adinstall 的契约。
+- **adsearch↔adinstall 分工**：adsearch 产出「安装目标文档」（JSON，落盘缓存，可编辑可重跑），adinstall 消费它并按 platform 分派流水线。
+
+### M9 — AUR 综合评分（谨慎处理的核心）
+- 新增 `score.py`：`compute_score(findings, info, review)` 纯函数，基准 100 分，确定性/元数据 findings 按 severity 减分（high/-30、medium/-15、low/-5），人气（votes/popularity）加分，AI 结论（suspicious/-30，safe/unknown 不变——只做减分器），映射到建议等级（recommend/caution/avoid）。
+- `models.py` 新增 `Suggestion` 枚举；`PackageRecord` 加 `score`/`suggestion` 字段（向后兼容）。
+- `metadata.py` 新增「低人气老包近期修改（疑似新近领养/维护者变更）」信号——`votes < 20` 过滤避免高票活跃包误报。
+- `render.py` 加评分/建议渲染；install / update 接入评分并落状态库。
+- `tests/test_score.py`（10 个）+ `test_checks.py`（2 个新信号）→ 测试总数 66。
+
+### M10 — 有界 agent 基础设施
+- `llm.py` 扩展：新增 `chat(messages) -> str`（多轮），`complete` 委托给 `chat`。
+- 新增 `agent.py`：`run_agent(llm, system, tools, max_steps, should_abort, on_step) -> AgentResult`；工具协议用「文本/JSON」（`{"tool": name, "arg": {...}}` / `{"answer": ...}`）。
+- 白名单工具（`build_tools()` 硬编码注册）：`web_search`（内嵌 `websearch.py`，百度 tn=json 直连，零外部依赖）/ `web_fetch`（httpx + 去标签）/ `download`（仅缓存）/ `run_readonly`（命令+子命令双白名单）/ `write_script`（仅缓存，防路径穿越）。
+- `ask_user` 预留槽位：默认不注册，传入 handler 才启用。
+- 配置：`agent.max_steps`（15）。
+- `tests/test_agent.py`（16 个）+ `test_websearch.py`（2 个）→ 测试总数 86；web_search 已实测跑通。
+
+### M11 — adsearch（侦察与决策）
+- `models.py` 新增 `Platform` 枚举（convert-deb/convert-npm/build-source/wine/aur-extract）+ `InstallTarget`（安装目标文档，落盘缓存）。
+- 确定性搜索层：`sources/npm.py`（npm registry API）+ `sources/github.py`（GitHub Search API，按 stars 排序）。
+- `download_sources.py`：官方下载源模式库——`match()`（关键词别名）+ `fetch_info()`（调官方 API 拿 `{asset_url, version}`）。网易云已验证：`api/pc/package/download/latest` → `data.downloadUrl`/`data.appVer`。
+- `commands/adsearch.py`：流程 = 模式库命中（直接拿直链）→ 否则 agent 侦察（`build_recon_prompt` + `run_agent`）→ 落盘 `~/.cache/bropp/targets/<name>.json`（确定性搜索不单独展示，交给 agent 侦察；`sources/npm.py`/`github.py` 留作 M12 adinstall 的依赖解析/release 获取）。
+- `cli.py` 注册 `adsearch` 命令。
+- 实测修复：agent 工具协议改用原生 function calling（deepseek 不遵守文本/JSON 协议）；`run_readonly` 补 grep；`adsearch` 列表输出改为不带 `->`。
+- `tests/test_adsearch.py`（7 个）→ 测试总数 97；实测 `bropp adsearch 网易云音乐` 完整跑通（模式库命中路径，无需 LLM）。
+
+## 测试结果（当前 102 个，全绿）
+
+| 文件 | 数量 | 覆盖内容 |
+|------|------|----------|
+| `tests/test_sources.py` | 8 | `parse_qm`/`parse_pacman_search`/`parse_flatpak_search`/`parse_aur_search`/`parse_aur_info` |
+| `tests/test_review.py` | 10 | `extract_json`/`parse_verdict`、`LLM.complete`（MockTransport）、`llm_from_config`、`DirectReviewer` |
+| `tests/test_net.py` | 2 | 代理 URL/子进程环境变量 |
+| `tests/test_decide.py` | 6 | `parse_source`、渠道决策（显式/优先级/未命中） |
+| `tests/test_checks.py` | 9 | pkgbuild 危险模式、metadata、git 单 commit |
+| `tests/test_settings.py` | 5 | schema 默认值、深拷贝独立、档位、示例生成 |
+| `tests/test_state.py` | 5 | 状态库 upsert/get/remove/list_all、损坏 JSON 容错 |
+| `tests/test_rank.py` | 8 | 相关度打分（精确名/前缀/整词/子串/描述/votes 平局/多词/大小写） |
+| `tests/test_score.py` | 14 | 综合评分（减分/加分/AI 只减分/阈值边界/clamp/理由/标签） |
+| `tests/test_agent.py` | 19 | agent 循环/工具协议解析/白名单/步数上限/中止/ask_user 预留/SSRF URL 校验 |
+| `tests/test_websearch.py` | 6 | 百度 JSON 解析/必应 RSS 解析/URL 去重/官方度加权 |
+| `tests/test_adsearch.py` | 7 | npm/GitHub 解析、模式库匹配、点分提取、InstallTarget、recon prompt |
+| `tests/test_update.py` | 3 | `find_outdated`、`_hash` |
+
+运行方式：`uv run pytest`（依赖 `pytest`，dev 依赖）。
+
+## 当前状态与下一步
+
+**已完成**：M0 骨架、M1 inventory、M2 审查层（LLM 直连）、M3 search、M4 install、M5 配置化、M6 status、M7 remove、M8 update、M9 AUR 综合评分、M10 有界 agent 基础设施、M11 adsearch。
+
+**待做**：M12 `adinstall` 核心、M13 AUR 提取、M14 wine 平台、M15 打包发布。`report` 暂缓。
+
+待测试的细节见 [TESTS.md](./TESTS.md)；Agent 接续开发见 [DEVAGENT.md](./DEVAGENT.md)。

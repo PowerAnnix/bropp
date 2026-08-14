@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+dist/
+build/
+
+# 虚拟环境与 uv
+.venv/
+uv.lock
+
+# 编辑器
+.idea/
+.vscode/
