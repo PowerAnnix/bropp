@@ -83,6 +83,29 @@
 - 结论：agent 侦察对「API/Release 明确」的软件成功率高；对「SPA 官网 + 动态直链」的闭源软件失败——这类走**模式库**或**本地包兜底**。
 - 教训：agent 工具协议必须用**原生 function calling**（deepseek 不遵守文本/JSON 协议，输出 `<invoke>` XML）；`run_readonly` 白名单需含 `grep`。
 
+### 实现路径细化（2026-08-15，MVP 后审视）
+
+> 结论：adinstall / adsearch 是「便利 + 生存」的进阶能力，不在 MVP。实现按**确定性从高到低**推进，一次只打通一个 platform。
+
+**排序**：`convert-deb` → `convert-npm` → `build-source` → `wine`（最不可控，最后或搁置）。
+
+**第一步：打通 convert-deb 端到端（最短闭环验证设计）**
+- 流程：`adsearch <软件>` 产出 InstallTarget（platform=convert-deb）→ `adinstall <name>` 读 `~/.cache/bropp/targets/<name>.json` → 下载 .deb（或读本地路径）→ `ar x` + `tar xf` 解包 → 从 `control` 提取包名/版本/描述/依赖 → 依赖映射 → LLM 生成 `.BROPBUILD` → `makepkg -p .BROPBUILD` → 审查 + 确认 + 安装 → 记状态库（`source=converted`）。
+- deb→arch 是机械活，`ar` / `tar` 均为系统工具；包名/版本/依赖都从 control **确定性提取**，LLM 只用在「deb 依赖名 → Arch 包名」的映射，其余不依赖 AI。
+
+**依赖映射是硬约束（核心难点）**：
+- deb/npm 依赖名（libc6、libssl3…）与 Arch 包名（glibc、openssl…）不同构，LLM 映射必须经 `pacman -Si`/`pacman -Ss` **核对**，映射不到的依赖要显式报告，而非静默跳过装错。这是「AI 只出建议、pacman 核对」原则在 adinstall 的落点。
+
+**agent 侦察的边界（实测结论，勿高估）**：
+- 对「API/Release 明确」的软件成功率高（VS Code 7 步、lazygit 5 步）；对「SPA 官网 + 动态 CDN」失败（企业微信）。
+- 可靠性排序：**模式库（KNOWN_SOURCES）> agent 侦察 > ask_user 本地包兜底**。模式库现只有 1 条，是最该扩充的；本地包兜底是必需而非可选。
+
+**安全边界**：
+- adinstall 审查的对象是 bropp 生成的 `.BROPBUILD`（受控生成），但真实风险在**上游下载的二进制/源码**——convert 与 build 的源、尤其 wine 的 .exe，比 AUR 更不可控。审查 + 确认闸门不能省；wine 因 Windows 二进制最不可控，故最后做。
+
+**架构建议**：
+- `build/` 模块采用与 `sources/` 相同的适配器模式：一个 platform 分派器 + 每个 platform 一个 pipeline 模块（convert_deb / convert_npm / build_source / wine），统一输出 `.BROPBUILD` / `.BROREMOVE` / `.BROPUPDATE` 三件套。
+
 ## 路线图（M6 - M15）
 
 > 除 `report` 外，其余命令均为必需。**adsearch + adinstall 是区别于 paru 的核心竞争点**（paru/yay 本就带 PKGBUILD 审查提示，"AUR+审查"不是壁垒）。排序原则：风险从低到高、依赖从少到多。
