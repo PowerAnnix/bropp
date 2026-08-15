@@ -2,6 +2,13 @@
 
 本项目遵循[语义化版本](https://semver.org/lang/zh-CN/)：`0.1.x` 为开发测试阶段，`0.2.0` 起转为正式版。
 
+## [0.1.11] - 2026-08-15
+
+### 新增
+
+- `adinstall` 命令落地（convert-deb）：`adinstall /path/to/xxx.deb` 把本地 deb 转成 pacman 包并安装。新增 `build/` 模块（platform 分派器 + `convert_deb` 流水线）：解包读 control → 依赖映射（内置表 + LLM + pacman 核对）→ 生成 `.BROPBUILD` → 确认闸门 → `makepkg -p` → 记状态库（`source=converted`）
+- `util.run` 新增 `cwd` 参数（解包等需指定工作目录的命令用）
+
 ## [0.1.10] - 2026-08-15
 
 ### 新增

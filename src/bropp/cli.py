@@ -62,9 +62,11 @@ def adsearch(query: str = typer.Argument(..., help="需求或软件名")) -> Non
 
 
 @app.command()
-def adinstall(pkg: str = typer.Argument(..., help="要处理的软件包 / 来源")) -> None:
-    """高危命令：下载编译、deb→Arch、npm→Arch 转换。"""
-    typer.echo(f"[adinstall] 待实现：处理 {pkg!r}")
+def adinstall(pkg: str = typer.Argument(..., help="本地文件路径（如 xxx.deb）或 adsearch 产出的包名")) -> None:
+    """高危命令：把非 Arch 生态的软件包（deb 等）转成 pacman 包并安装。"""
+    from .commands import adinstall as adinstall_cmd
+
+    adinstall_cmd.run(pkg)
 
 
 @app.command()
