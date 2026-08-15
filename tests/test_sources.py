@@ -1,6 +1,9 @@
-from bropp.sources.aur import parse_aur_info, parse_aur_search, parse_qm
+import subprocess
+
+from bropp.sources.aur import fetch_repo, parse_aur_info, parse_aur_search, parse_qm
 from bropp.sources.flatpak import parse_flatpak_search
 from bropp.sources.official import parse_pacman_search
+from bropp.util import CmdResult
 
 
 def test_parse_qm_basic():
@@ -97,3 +100,67 @@ def test_parse_aur_info():
 
 def test_parse_aur_info_empty():
     assert parse_aur_info({"results": []}) is None
+
+
+# --- fetch_repo（git 增量拉取） ---
+
+
+def _git(repo, *args):
+    subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
+
+
+def _commit(repo, msg):
+    subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.email=a@b.c", "-c", "user.name=x", "commit", "-qm", msg],
+        check=True,
+        capture_output=True,
+    )
+
+
+def test_fetch_repo_clone_then_incremental(tmp_path):
+    remote = tmp_path / "remote" / "foo.git"
+    remote.mkdir(parents=True)
+    _git(remote, "init", "-q")
+    (remote / "PKGBUILD").write_text("pkgver=1\n")
+    _git(remote, "add", ".")
+    _commit(remote, "v1")
+
+    git_base = "file://" + str(tmp_path / "remote")
+    dest = tmp_path / "cache" / "foo"
+
+    # 首次：clone
+    ok, err = fetch_repo("foo", git_base, dest)
+    assert ok, err
+    assert (dest / "PKGBUILD").read_text() == "pkgver=1\n"
+
+    # 远程更新后：走增量 pull，缓存不被删除重建
+    (remote / "PKGBUILD").write_text("pkgver=2\n")
+    _git(remote, "add", ".")
+    _commit(remote, "v2")
+
+    ok, err = fetch_repo("foo", git_base, dest)
+    assert ok, err
+    assert (dest / "PKGBUILD").read_text() == "pkgver=2\n"
+
+
+def test_fetch_repo_falls_back_to_clone_on_pull_failure(tmp_path, monkeypatch):
+    import bropp.sources.aur as aur_mod
+
+    dest = tmp_path / "cache" / "foo"
+    (dest / ".git").mkdir(parents=True)  # 已存在，会走 pull 分支
+
+    calls = []
+
+    def fake_run(cmd, env=None):
+        calls.append(cmd)
+        if "pull" in cmd:
+            return CmdResult(1, "", "not a fast-forward")
+        if "clone" in cmd:
+            return CmdResult(0, "", "")
+        return CmdResult(0, "", "")
+
+    monkeypatch.setattr(aur_mod, "run", fake_run)
+    ok, _ = fetch_repo("foo", "https://aur.example", dest)
+    assert ok
+    assert any("pull" in c for c in calls)
+    assert any("clone" in c for c in calls)

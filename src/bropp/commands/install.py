@@ -8,10 +8,10 @@
 from __future__ import annotations
 
 import hashlib
-import shutil
 import time
 
 from ..checks import run_all as run_checks
+from ..checks.pkgbuild import parse_arrays
 from ..config import load
 from ..decide import decide
 from ..execute import confirm, run_live
@@ -23,7 +23,6 @@ from ..review.direct import DirectReviewer
 from ..score import compute_score_from_config
 from ..sources import aur
 from ..state import StateStore
-from ..util import run as capture
 
 
 def run(name: str, source: str | None = None, dry_run: bool = False) -> None:
@@ -82,11 +81,9 @@ def _aur(name: str, dry_run: bool) -> None:
 
     git_base = (cfg.get("build") or {}).get("aur_git_base", "https://aur.archlinux.org")
     repo = cache_home() / name
-    if repo.exists():
-        shutil.rmtree(repo)
-    clone = capture(["git", "clone", f"{git_base}/{name}.git", str(repo)], env=subprocess_env())
-    if not clone.ok:
-        error(f"clone 失败：{clone.stderr.strip()[:200]}")
+    ok, err = aur.fetch_repo(name, git_base, repo, env=subprocess_env())
+    if not ok:
+        error(f"拉取失败：{err}")
         return
 
     pkgbuild_path = repo / "PKGBUILD"
@@ -126,6 +123,7 @@ def _aur(name: str, dry_run: bool) -> None:
             version=info.get("version", ""),
             verdict=review.verdict,
             source_hash=source_hash,
+            source_snapshot=parse_arrays(pkgbuild_text),
             last_reviewed_at=time.strftime("%Y-%m-%d %H:%M:%S"),
             notes=review.summary,
             score=score.score,

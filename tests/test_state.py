@@ -38,3 +38,20 @@ def test_corrupt_json_tolerated(tmp_path):
     s = StateStore(p)
     assert s.list_all() == []
     assert s.get("x") is None
+
+
+def test_source_snapshot_roundtrip(tmp_path):
+    s = StateStore(tmp_path / "state.json")
+    snapshot = {"source": ["http://a/x.tar.gz"], "sha256sums": ["aaa"]}
+    s.upsert(PackageRecord(name="foo", source=Source.AUR, source_snapshot=snapshot))
+    r = s.get("foo")
+    assert r.source_snapshot == snapshot
+
+
+def test_legacy_record_without_snapshot(tmp_path):
+    # 旧状态库记录（无 source_snapshot 字段）读取时回退为空 dict
+    p = tmp_path / "state.json"
+    p.write_text('{"version": 1, "packages": {"foo": {"name": "foo", "source": "aur"}}}')
+    s = StateStore(p)
+    r = s.get("foo")
+    assert r.source_snapshot == {}

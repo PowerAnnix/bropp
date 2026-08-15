@@ -3,7 +3,7 @@ import time
 
 from bropp.checks import git_checks
 from bropp.checks.metadata import analyze as analyze_metadata
-from bropp.checks.pkgbuild import analyze_pkgbuild
+from bropp.checks.pkgbuild import analyze_pkgbuild, diff_source_sums, parse_arrays
 
 
 def test_pkgbuild_dangerous():
@@ -18,6 +18,95 @@ def test_pkgbuild_obfuscation():
 
 def test_pkgbuild_clean():
     assert analyze_pkgbuild("pkgname=foo\npkgver=1.0\n") == []
+
+
+def test_parse_arrays_basic():
+    text = (
+        'pkgname=foo\n'
+        'source=("https://github.com/foo/foo/archive/v${pkgver}.tar.gz")\n'
+        "sha256sums=('abc123def456')\n"
+    )
+    arrays = parse_arrays(text)
+    assert arrays["source"] == ["https://github.com/foo/foo/archive/v${pkgver}.tar.gz"]
+    assert arrays["sha256sums"] == ["abc123def456"]
+
+
+def test_parse_arrays_multiline_and_skip():
+    text = (
+        "source=(\n"
+        '    "https://foo.com/a.tar.gz"\n'
+        '    "local.patch"\n'
+        "    'x::https://foo.com/x-${pkgver}.tar.gz'\n"
+        ")\n"
+        "sha256sums=('SKIP' 'aaa' 'bbb')\n"
+    )
+    arrays = parse_arrays(text)
+    assert arrays["source"] == [
+        "https://foo.com/a.tar.gz",
+        "local.patch",
+        "x::https://foo.com/x-${pkgver}.tar.gz",
+    ]
+    assert arrays["sha256sums"] == ["SKIP", "aaa", "bbb"]
+
+
+def test_parse_arrays_preserves_inner_space():
+    arrays = parse_arrays('source=("https://foo.com/a b.tar.gz")\n')
+    assert arrays["source"] == ["https://foo.com/a b.tar.gz"]
+
+
+def test_parse_arrays_no_fields():
+    assert parse_arrays("pkgname=foo\npkgver=1.0\n") == {}
+
+
+def test_parse_arrays_ignores_comments_and_lookalikes():
+    text = (
+        '# source=("http://evil.example/x.tar.gz")\n'
+        '_source="http://evil.example/y.tar.gz"\n'
+        'sources=("http://evil.example/z.tar.gz")\n'
+        'source=("http://good.example/x.tar.gz")\n'
+    )
+    arrays = parse_arrays(text)
+    # 只有真正的 `source=` 字段被解析；注释 / _source / sources 都被忽略
+    assert arrays["source"] == ["http://good.example/x.tar.gz"]
+
+
+def test_parse_arrays_other_sums_fields():
+    text = "b2sums=('aaa')\nmd5sums=('bbb')\ncksums=('ccc')\n"
+    arrays = parse_arrays(text)
+    assert arrays["b2sums"] == ["aaa"]
+    assert arrays["md5sums"] == ["bbb"]
+    assert arrays["cksums"] == ["ccc"]
+
+
+def test_diff_source_sums_no_old_snapshot():
+    assert diff_source_sums({}, {"source": ["http://a/x.tar.gz"]}) == []
+
+
+def test_diff_source_sums_url_changed():
+    old = parse_arrays('source=("http://good.example/x.tar.gz")\nsha256sums=("aaa")\n')
+    new = parse_arrays('source=("http://evil.example/x.tar.gz")\nsha256sums=("aaa")\n')
+    findings = diff_source_sums(old, new)
+    assert any("下载源" in f["message"] for f in findings)
+
+
+def test_diff_source_sums_checksum_changed():
+    old = parse_arrays('source=("http://good.example/x.tar.gz")\nsha256sums=("aaa")\n')
+    new = parse_arrays('source=("http://good.example/x.tar.gz")\nsha256sums=("bbb")\n')
+    findings = diff_source_sums(old, new)
+    assert any("校验和" in f["message"] for f in findings)
+
+
+def test_diff_source_sums_unchanged():
+    old = parse_arrays('source=("http://good.example/x.tar.gz")\nsha256sums=("aaa")\n')
+    new = parse_arrays('source=("http://good.example/x.tar.gz")\nsha256sums=("aaa")\n')
+    assert diff_source_sums(old, new) == []
+
+
+def test_diff_source_sums_local_patch_added_no_alert():
+    # 新增本地 patch（非远程 URL）不应触发「换源」/「校验和变化」误报
+    old = parse_arrays('source=("http://good.example/x.tar.gz")\nsha256sums=("aaa")\n')
+    new = parse_arrays('source=("http://good.example/x.tar.gz" "fix.patch")\nsha256sums=("aaa" "bbb")\n')
+    assert diff_source_sums(old, new) == []
 
 
 def test_metadata_orphan():

@@ -15,15 +15,15 @@
 
 ## 二、当前状态
 
-- 版本 **0.1.6**（`0.1.x` 开发测试，`0.2.0` 正式）
-- **已完成 M0-M11**：骨架、inventory、审查层（LLM 直连）、search、install、配置化、status、remove、update、AUR 综合评分、有界 agent 基础设施、adsearch
+- 版本 **0.1.8**（`0.1.x` 开发测试，`0.2.0` 正式）
+- **已完成 M0-M11**：骨架、inventory、审查层（LLM 直连）、search、install、配置化、status、remove、update、AUR 综合评分、有界 agent 基础设施、adsearch；另有安全加固（SSRF/提示注入/构建超时/评分只减分）与 update 增量拉取
 - **待做**：M12 `adinstall` 核心、M13 AUR 提取、M14 wine 平台、M15 打包发布；`report` 暂缓
-- 测试 **102 个全绿**
+- 测试 **117 个全绿**
 
 ## 三、开发命令
 
 ```bash
-uv run pytest          # 跑测试（97 个）
+uv run pytest          # 跑测试（117 个）
 uv run bropp <cmd>     # 运行 CLI，如 uv run bropp -Ss foo
 uv add <dep>           # 加运行时依赖
 uv add --dev <dep>     # 加开发依赖
@@ -43,7 +43,7 @@ src/bropp/
 ├── llm.py        # LLM 抽象层（OpenAI 兼容），唯一抽象缝 complete(system,user)->str
 ├── agent.py      # 有界 agent：白名单工具 + 步数上限 + 可中止（M10）
 ├── net.py        # 代理 + make_client（读 config 的 proxy/timeout）
-├── paths.py      # XDG data/cache/config 路径
+├── paths.py      # XDG data/cache/config 路径 + .BROPBUILD/.BROREMOVE/.BROPUPDATE 脚本名常量
 ├── util.py       # run()：封装 subprocess，永不抛异常，支持 stdin/env
 ├── decide.py     # 渠道决策（官方→AUR；flatpak 仅显式）
 ├── rank.py       # 搜索结果相关度排序（纯确定性打分）
@@ -51,7 +51,7 @@ src/bropp/
 ├── render.py     # 无框渲染：:: / -> / warning / error 标记 + 各报告
 ├── execute.py    # confirm() 确认闸门 + run_live() 透传输出
 ├── commands/     # search/install/inventory/config/status/remove/update 已实现，adinstall 占位
-├── sources/      # official(搜索/是否安装) + aur(搜索/info/info_batch/外来包) + flatpak(搜索/已装应用)
+├── sources/      # official(搜索/是否安装) + aur(搜索/info/info_batch/外来包/fetch_repo) + flatpak(搜索/已装应用)
 ├── checks/       # git_checks + metadata + pkgbuild（确定性检查，run_all 汇总）
 ├── skills/       # review_pkgbuild.md（markdown 指令模板，importlib.resources 加载）
 └── review/       # base(Reviewer 接口) + direct(DirectReviewer)
@@ -60,7 +60,7 @@ src/bropp/
 数据流：`cli.py → commands/* → sources/decide/checks/review/execute → state + render`。
 
 **关键接口（接续开发时复用）：**
-- 渠道：`decide.decide(name, explicit)`；`aur.info/info_batch/search`；`official.is_available/is_installed/search`；`flatpak.installed_apps/search`
+- 渠道：`decide.decide(name, explicit)`；`aur.info/info_batch/search`；`aur.fetch_repo(name, git_base, dest, env=...)`（git 增量拉取，返回 `(ok, err)`）；`official.is_available/is_installed/search`；`flatpak.installed_apps/search`
 - 审查：`DirectReviewer.from_config().review(name=..., content=...)` → `ReviewResult(verdict, confidence, summary, raw)`
 - 检查：`checks.run_all(repo, info, pkgbuild_text) -> list[{"severity","message"}]`
 - 状态：`StateStore().get/upsert/remove/list_all`
@@ -72,9 +72,10 @@ src/bropp/
 2. **输出标记**：`::`（阶段标题，粗体蓝）/ `->`（操作细节）/ `warning:`（黄）/ `error:`（红）；**列表类输出（-Ss/-Qi）不用 `->`**；动态文本一律 `_s()` 转义防 markup 注入。
 3. **状态库是唯一记忆**：JSON 版本化、原子写入；`source_hash`（PKGBUILD 的 sha256）供 update 对比"变没变"。
 4. **Source 枚举 + 级别标签**：`official/flatpak/aur/converted/built/wine` → 标签 `[pool]/[pool]/[AUR]/[converted]/[built]/[wine]`；converted/built/wine 归 `adinstall`。
-5. **配置**：所有可调参数进 `settings.py`（含 tier）；代码里不写死魔法数字；`config.load()` 深合并。
-6. **命名坑**：命令入口函数叫 `run()`，会遮蔽 `util.run` —— 在命令模块里 import 时用别名：`from ..util import run as capture`。
-7. **渠道优先级**：官方 > Flatpak > AUR（谨慎处理：综合评分 + 建议）> converted/built（最后手段，走 `adinstall`）。AUR 不舍弃，而是用「确定性检查 + 元数据信号 + AI 审查」打综合信任分，给「推荐/谨慎/不建议」建议。
+5. **脚本名约定**：缓存目录 `~/.cache/bropp/<name>/` 下的构建/移除/更新脚本统一用 `paths.py` 的常量 `.BROPBUILD` / `.BROREMOVE` / `.BROPUPDATE`，不硬编码字符串。`.BROPUPDATE` 是 converted/built/wine 包的更新脚本（脚本自担幂等判断，bropp 存在即执行）。
+6. **配置**：所有可调参数进 `settings.py`（含 tier）；代码里不写死魔法数字；`config.load()` 深合并。
+7. **命名坑**：命令模块入口函数叫 `run()`，会遮蔽 `util.run`。当前 install/update 已改用 `aur.fetch_repo` 不再需要 `util.run`；若未来命令模块要用 `util.run`，import 时用别名 `from ..util import run as capture`。
+8. **渠道优先级**：官方 > Flatpak > AUR（谨慎处理：综合评分 + 建议）> converted/built（最后手段，走 `adinstall`）。AUR 不舍弃，而是用「确定性检查 + 元数据信号 + AI 审查」打综合信任分，给「推荐/谨慎/不建议」建议。
 
 ## 六、已知坑（实测踩过）
 

@@ -1,27 +1,29 @@
-"""update 命令：官方 pacman -Syu + AUR 审查更新（只审有变化的包）。
+"""update 命令：官方 pacman -Syu + AUR 审查更新 + bropp 自建包更新。
 
-AUR 部分：遍历状态库 → 批量查当前版本 → 对比记录版本 → 有更新的
-才 clone → 算 source_hash → 与记录对比，变了才跑 checks + AI 审查。
+- 官方包：透传 `sudo pacman -Syu`。
+- AUR 包：遍历状态库 → 批量查当前版本 → 对比记录版本 → 有更新的
+  才 `fetch_repo`（git pull 增量，复用缓存）→ 算 source_hash → 与记录对比，
+  变了才跑 checks + AI 审查。
+- converted/built/wine 包：执行缓存里的 .BROPUPDATE 脚本（预留，见 _update_managed）。
 """
 
 from __future__ import annotations
 
 import hashlib
-import shutil
 import time
 
 from ..checks import run_all as run_checks
+from ..checks.pkgbuild import diff_source_sums, parse_arrays
 from ..config import load
 from ..execute import confirm, run_live
 from ..models import Source
 from ..net import subprocess_env
-from ..paths import cache_home
+from ..paths import BROPUPDATE, cache_home
 from ..render import detail, error, phase, render_update_summary, warn
 from ..review.direct import DirectReviewer
 from ..score import compute_score_from_config
 from ..sources import aur
 from ..state import StateStore
-from ..util import run as capture
 
 
 def _hash(text: str) -> str:
@@ -75,11 +77,9 @@ def run(dry_run: bool = False) -> None:
     reviewed: list[dict] = []
     for r, cur in outdated:
         repo = cache_home() / r.name
-        if repo.exists():
-            shutil.rmtree(repo)
-        clone = capture(["git", "clone", f"{git_base}/{r.name}.git", str(repo)], env=subprocess_env())
-        if not clone.ok:
-            warn(f"{r.name}：clone 失败，跳过")
+        ok, err = aur.fetch_repo(r.name, git_base, repo, env=subprocess_env())
+        if not ok:
+            warn(f"{r.name}：拉取失败，跳过（{err}）")
             continue
         pkgbuild = repo / "PKGBUILD"
         if not pkgbuild.exists():
@@ -92,8 +92,13 @@ def run(dry_run: bool = False) -> None:
                 {"record": r, "info": cur, "hash": new_hash, "review": None, "findings": [], "score": None}
             )
         else:
-            findings = run_checks(repo, cur, text)
-            review = DirectReviewer.from_config().review(name=r.name, content=text)
+            snapshot = parse_arrays(text)
+            # 字段级 diff：换源 / 校验和变化是确定性红旗（不靠 AI）
+            diff_findings = diff_source_sums(r.source_snapshot, snapshot)
+            findings = run_checks(repo, cur, text) + diff_findings
+            r.source_snapshot = snapshot
+            diff_text = "\n".join(f["message"] for f in diff_findings)
+            review = DirectReviewer.from_config().review(name=r.name, content=text, diff=diff_text)
             score = compute_score_from_config(findings, cur, review, cfg)
             reviewed.append(
                 {"record": r, "info": cur, "hash": new_hash, "review": review, "findings": findings, "score": score}
@@ -127,3 +132,32 @@ def run(dry_run: bool = False) -> None:
         store.upsert(r)
 
     phase("AUR 更新完成")
+
+    # 3. bropp 自建包（converted/built/wine）更新：执行 .BROPUPDATE 脚本（预留）
+    _update_managed(store, dry_run)
+
+
+def _update_managed(store: StateStore, dry_run: bool) -> None:
+    """converted/built/wine 包的更新入口——预留 `.BROPUPDATE` 适配。
+
+    这些包不经 pacman / AUR 追踪，没有 git 仓库可 pull，更新依赖 adinstall
+    为每个包生成的 `~/.cache/bropp/<name>/.BROPUPDATE`（与 .BROREMOVE 并列）。
+    「是否有新版本」的判断交给脚本自身幂等地处理，bropp 只负责在脚本存在时执行。
+    当前 adinstall 未落地，状态库中不会出现这类记录，此分支不会命中任何包。
+    """
+    managed = [
+        r for r in store.list_all()
+        if r.source in (Source.CONVERTED, Source.BUILT, Source.WINE)
+    ]
+    if not managed:
+        return
+    phase("bropp 自建包更新（.BROPUPDATE）")
+    for r in managed:
+        script = cache_home() / r.name / BROPUPDATE
+        if not script.exists():
+            detail(f"{r.name}：无 {BROPUPDATE} 脚本，跳过")
+            continue
+        detail(f"将执行更新脚本：{script}")
+        if dry_run or not confirm(f"更新 {r.name}？"):
+            continue
+        run_live(["bash", str(script)])

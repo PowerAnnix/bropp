@@ -56,6 +56,8 @@
 
 - bropp 的构建脚本称为 **`.BROPBUILD`**（区别于 AUR 标准 `PKGBUILD`，避免混淆）。内容与 PKGBUILD 同构，构建时用 `makepkg -p .BROPBUILD` 执行
 - 移除脚本 **`.BROREMOVE`**：卸载时清理 pacman 追踪不到的副作用（wine prefix 等）
+- 更新脚本 **`.BROPUPDATE`**（2026-08-15 定案）：converted/built/wine 包不经 pacman/AUR 追踪，更新靠脚本自身幂等地判断/执行，`update` 命令在存在脚本时执行之（与 `.BROREMOVE` 并列；adinstall 落地后生成）
+- 三个脚本名集中定义在 `paths.py` 常量（`BROPBUILD`/`BROREMOVE`/`BROPUPDATE`），各处统一引用，不硬编码字符串
 - **构建类型（platform）** 抽象，作为 adsearch↔adinstall 的契约：
   - `convert-deb` / `convert-npm` → 包转化，`source=converted`
   - `build-source` → 下载编译，`source=built`

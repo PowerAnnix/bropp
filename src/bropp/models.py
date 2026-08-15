@@ -71,6 +71,7 @@ class PackageRecord:
     version: str = ""
     verdict: Verdict = Verdict.UNKNOWN
     source_hash: str = ""       # 审查时的源码/PKGBUILD 指纹，用于判断"变没变"
+    source_snapshot: dict = field(default_factory=dict)  # PKGBUILD 的 source/*sums 快照（parse_arrays 产出），供 update 做字段级 diff
     last_reviewed_at: str = ""  # 上次审查时间
     notes: str = ""             # 审查摘要 / 备注
     score: int | None = None              # 综合信任分 0-100；None 表示未评分
@@ -83,6 +84,7 @@ class PackageRecord:
             "version": self.version,
             "verdict": self.verdict.value,
             "source_hash": self.source_hash,
+            "source_snapshot": self.source_snapshot,
             "last_reviewed_at": self.last_reviewed_at,
             "notes": self.notes,
             "score": self.score,
@@ -98,6 +100,7 @@ class PackageRecord:
             version=d.get("version", ""),
             verdict=Verdict(d.get("verdict", "unknown")),
             source_hash=d.get("source_hash", ""),
+            source_snapshot=d.get("source_snapshot") or {},
             last_reviewed_at=d.get("last_reviewed_at", ""),
             notes=d.get("notes", ""),
             score=d.get("score"),

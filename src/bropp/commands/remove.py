@@ -9,7 +9,7 @@ from __future__ import annotations
 from ..decide import decide
 from ..execute import confirm, run_live
 from ..models import Source
-from ..paths import cache_home
+from ..paths import BROREMOVE, cache_home
 from ..render import detail, error, phase, warn
 from ..state import StateStore
 
@@ -30,7 +30,7 @@ def run(name: str, dry_run: bool = False) -> None:
 
     phase(f"卸载 {name}")
 
-    remove_script = cache_home() / name / ".BROREMOVE"
+    remove_script = cache_home() / name / BROREMOVE
     if source is Source.FLATPAK:
         detail(f"将执行：flatpak uninstall -y {name}")
     else:

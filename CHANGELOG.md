@@ -2,6 +2,16 @@
 
 本项目遵循[语义化版本](https://semver.org/lang/zh-CN/)：`0.1.x` 为开发测试阶段，`0.2.0` 起转为正式版。
 
+## [0.1.8] - 2026-08-15
+
+### 新增
+
+- `sources/aur.py` 新增 `fetch_repo()`：拉取 AUR 包仓库时优先 `git pull --ff-only` 增量更新，复用本地缓存；pull 失败（如上游 force-push 导致非 fast-forward、仓库损坏）自动退化为全量 `git clone` 兜底。`install` / `update` 的 AUR 流程统一改走它，消除重复的「删目录 + 全量 clone」
+- `paths.py` 集中定义 `.BROPBUILD` / `.BROREMOVE` / `.BROPUPDATE` 脚本名常量；`remove` 改用常量，脚本名有了单一事实来源
+- `update` 预留 converted/built/wine 包的更新入口 `_update_managed()`：执行缓存里的 `.BROPUPDATE` 脚本（与 `.BROREMOVE` 并列，adinstall 落地后启用；脚本自担「是否有新版本」的幂等判断）
+- `checks/pkgbuild.py` 新增哈希校验实体：`parse_arrays()` 解析 PKGBUILD 的 `source` / `*sums` 数组字面量（保留 `${pkgver}` 变量引用与 `::` 重命名语法、不做展开，忽略注释/`_source` 等近似名）；`diff_source_sums()` 对比旧新快照，产出确定性红旗——远程 URL 变化 →「换源」、URL 不变但校验和变化 →「上游内容疑似被替换」，本地 patch 增删与纯版本升级不误报
+- `PackageRecord` 新增 `source_snapshot` 字段（向后兼容，旧记录回退空 dict）；`install` / `update` 在审查时写入快照，`update` 在 PKGBUILD 变化时做字段级 diff，并把红旗一并喂给 AI 审查
+
 ## [0.1.7] - 2026-08-14
 
 ### 修复（安全加固，不新增功能）

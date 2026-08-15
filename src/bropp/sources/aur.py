@@ -6,6 +6,9 @@ AUR 是 pacman 的"外来包"来源之一，但 pacman 只知道它们是外来�
 
 from __future__ import annotations
 
+import shutil
+from pathlib import Path
+
 from ..net import make_client
 from ..util import run
 
@@ -114,3 +117,31 @@ def info_batch(names: list[str], timeout: float | None = None) -> dict[str, dict
         )
         resp.raise_for_status()
         return parse_aur_info_batch(resp.json())
+
+
+def fetch_repo(
+    name: str,
+    git_base: str,
+    dest: Path,
+    env: dict[str, str] | None = None,
+) -> tuple[bool, str]:
+    """拉取 AUR 包仓库到 dest，优先增量。返回 (是否成功, 失败简述)。
+
+    - dest 已是 git 仓库 → `git pull --ff-only` 增量更新，复用本地缓存；
+    - 否则（首次 / pull 失败，如上游 force-push 导致非 fast-forward、仓库损坏）
+      → 删除后全量 `git clone` 兜底。
+
+    增量不仅省时省流量、少打 AUR，`--ff-only` 遇到 force-push 会失败并退化为
+    clone，天然能拿到被 force-push 后的最新状态（而非在旧历史上原地打转）。
+    env 传子进程环境变量（如代理）；调用方用返回的错误简述做提示。
+    """
+    if dest.exists() and (dest / ".git").exists():
+        pull = run(["git", "-C", str(dest), "pull", "--ff-only"], env=env)
+        if pull.ok:
+            return True, ""
+        shutil.rmtree(dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    clone = run(["git", "clone", f"{git_base}/{name}.git", str(dest)], env=env)
+    if clone.ok:
+        return True, ""
+    return False, clone.stderr.strip()[:200]
