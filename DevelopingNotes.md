@@ -97,6 +97,12 @@
 - 对很多用户（单位信创 / 内网 / 专属软件，如中科院 ARP Client），用户**手里已有 deb / rpm / AppImage / exe**，犯难的不是「包从哪来」而是「包如何部署安装」。故本地包直接转安装是一等入口：`adinstall /path/to/xxx.deb` 直接转，不经 adsearch 侦察。
 - agent 侦察只对「API/Release 明确」的软件可靠（VS Code 7 步、lazygit 5 步），对「SPA 官网 + 动态 CDN」失败（企业微信）。
 
+**adsearch 产出分档：确定 vs 模糊（2026-08-15 修订）**：
+- agent 不强求直链，产出**「获取途径 + 安装方法建议」**（`upstream` + `platform`）；只有确定时才给直链（`asset_url`）。
+- **确定档**（`asset_url` 非空）：模式库命中、静态直链（release API / 下载页直链）→ 可直接 `adinstall` 下载 + 装。
+- **模糊档**（`asset_url` 空）：动态 CDN / SPA / 需 JS 渲染 → 只给 `upstream` + `platform` 建议，引导用户自行下载得到本地文件后 `adinstall 本地文件`。
+- 判定边界写在 `build_recon_prompt`：不确定就别硬猜 asset_url，给途径即可——「替用户拿直链」易失败，「引导用户拿到本地文件」易成功，两档用 `asset_url` 是否为空区分，`InstallTarget` 不加新字段。
+
 **排序**：`convert-deb` → `convert-npm` → `build-source` → `wine`（最不可控，最后或搁置）。
 
 **第一步：本地 deb → pacman 格式（不依赖网络侦察的最短闭环）**
