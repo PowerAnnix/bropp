@@ -84,3 +84,6 @@ def test_build_recon_prompt():
     assert "asset_url" in p
     assert "web_search" in p
     assert "web_fetch" in p
+    # 确定/模糊边界：不强求直链
+    assert "不要硬猜 asset_url" in p
+    assert "获取途径" in p

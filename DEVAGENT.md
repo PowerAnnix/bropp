@@ -15,16 +15,16 @@
 
 ## 二、当前状态
 
-- 版本 **0.1.13**（`0.1.x` 开发测试，`0.2.0` 正式）
-- **已完成 M0-M12 + report**：骨架、inventory、审查层（LLM 直连）、search、install、配置化、status、remove、update、AUR 综合评分、有界 agent 基础设施、adsearch、report（审查历史）、adinstall（本地 deb / npm / 源码编译）；另有安全加固（SSRF/提示注入/构建超时/评分只减分）、update 增量拉取、依赖递归解析、版本语义比较
+- 版本 **0.1.14**（`0.1.x` 开发测试，`0.2.0` 正式）
+- **已完成 M0-M12 + report**：骨架、inventory、审查层（LLM 直连）、search、install、配置化、status、remove、update、AUR 综合评分、有界 agent 基础设施、adsearch、report（审查历史）、adinstall（本地 deb / npm / 源码编译 + 有界重试）；另有安全加固（SSRF/提示注入/构建超时/评分只减分）、update 增量拉取、依赖递归解析、版本语义比较
 - **MVP 已达成**（见 DEVJOURNAL「最小可用」）：仅靠 bropp 即可完成「装/卸/更新/搜/查」全流程
-- **待做**：M12 收尾（build-source 有界重试）、M13 AUR 提取、M14 wine 平台、M15 打包发布
-- 测试 **154 个全绿**
+- **待做**：M13 AUR 提取、M14 wine 平台、M15 打包发布
+- 测试 **157 个全绿**
 
 ## 三、开发命令
 
 ```bash
-uv run pytest          # 跑测试（154 个）
+uv run pytest          # 跑测试（157 个）
 uv run bropp <cmd>     # 运行 CLI，如 uv run bropp -Ss foo
 uv add <dep>           # 加运行时依赖
 uv add --dev <dep>     # 加开发依赖

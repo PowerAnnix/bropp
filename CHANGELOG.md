@@ -2,6 +2,13 @@
 
 本项目遵循[语义化版本](https://semver.org/lang/zh-CN/)：`0.1.x` 为开发测试阶段，`0.2.0` 起转为正式版。
 
+## [0.1.14] - 2026-08-15
+
+### 新增
+
+- build-source **有界重试**：生成 `.BROPBUILD` → `makepkg -s` 装依赖 → `makepkg -Cf` 构建（捕获错误）→ 失败把错误喂 LLM 求修复重试，最多 `build.max_retries` 次；成功后 `makepkg -i` 安装
+- adsearch prompt 改造：`asset_url` 改为**可空**——agent 只给「获取途径 + 安装方法建议」，仅直链易得（官方 API / release / 静态直链）时才给 `asset_url`，动态 CDN / SPA 不强猜；落盘展示补充「下载本地文件后 `adinstall /path/to/文件`」的下一步提示
+
 ## [0.1.13] - 2026-08-15
 
 ### 新增

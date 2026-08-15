@@ -60,7 +60,10 @@ def build_recon_prompt(query: str) -> str:
     known_text = json.dumps(KNOWN_SOURCES, ensure_ascii=False, indent=2)
     return (
         f"你是 bropp 的安装侦察助手。用户想安装：{query}\n\n"
-        "任务：找到该软件的官方下载/源码直链，判断构建类型（platform），产出安装目标文档。\n\n"
+        "任务：给出该软件的**获取途径**（官网/仓库地址）与**安装方法建议**（platform）。\n"
+        "asset_url 是可选字段，只在直链易得、路径单一时才填：官方 API、GitHub release、"
+        "下载页静态直链。遇到动态 CDN / SPA 官网 / 需 JS 渲染的页面，**不要硬猜 asset_url**，"
+        "留空字符串，只给 upstream 和 platform 建议——让用户自行下载后走 `adinstall 本地文件`。\n\n"
         "可用工具：\n"
         "- web_search(query)：搜网页\n"
         "- web_fetch(url)：抓网页/API 转纯文本\n"
@@ -72,10 +75,10 @@ def build_recon_prompt(query: str) -> str:
         "- convert-deb：提供 .deb 包\n"
         "- convert-npm：是 npm 包\n"
         "- wine：Windows 应用（.exe），需 wine 运行\n\n"
-        "步骤：web_search 找官网 → web_fetch 抓下载页/官方 API 拿直链 → 判断 platform → 输出 answer。\n\n"
+        "步骤：web_search 找官网 → web_fetch 抓下载页/官方 API → 判断 platform → 输出 answer。\n\n"
         "最终 answer 必须是 JSON 字符串（不要 markdown 围栏），字段：\n"
-        '{"name": 包名, "platform": 上述取值, "upstream": 官网地址, "asset_url": 直链, '
-        '"version": 版本, "deps_hint": [依赖提示], "update_strategy": 更新策略}'
+        '{"name": 包名, "platform": 上述取值, "upstream": 官网地址, "asset_url": 直链（不确定就 ""）, '
+        '"version": 版本（不确定就 ""）, "deps_hint": [依赖提示], "update_strategy": 更新策略}'
     )
 
 
@@ -115,3 +118,5 @@ def _save_and_show(target: InstallTarget) -> None:
     detail(f"依赖 {', '.join(target.deps_hint) if target.deps_hint else '（无）'}")
     detail(f"更新策略 {target.update_strategy or '（未定）'}")
     detail(f"已落盘 {path}")
+    # 下一步提示：adinstall 当前只吃本地文件，网络直链下载尚未接通
+    detail(f"下一步：下载得到本地文件后 `adinstall /path/to/文件`（当前 adinstall 仅支持本地文件）")
