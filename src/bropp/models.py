@@ -76,6 +76,7 @@ class PackageRecord:
     notes: str = ""             # 审查摘要 / 备注
     score: int | None = None              # 综合信任分 0-100；None 表示未评分
     suggestion: Suggestion | None = None  # 安装建议等级
+    review_history: list[dict] = field(default_factory=list)  # 历史审查结论（时间正序），report 展示
 
     def to_dict(self) -> dict:
         return {
@@ -89,6 +90,7 @@ class PackageRecord:
             "notes": self.notes,
             "score": self.score,
             "suggestion": self.suggestion.value if self.suggestion else None,
+            "review_history": self.review_history,
         }
 
     @classmethod
@@ -105,7 +107,13 @@ class PackageRecord:
             notes=d.get("notes", ""),
             score=d.get("score"),
             suggestion=Suggestion(suggestion) if suggestion else None,
+            review_history=list(d.get("review_history") or []),
         )
+
+
+def review_entry(at: str, verdict: Verdict, score: int | None, summary: str) -> dict:
+    """构造一条审查历史记录（供 install/update 追加、report 展示）。"""
+    return {"at": at, "verdict": verdict.value, "score": score, "summary": summary}
 
 
 @dataclass

@@ -105,7 +105,9 @@ def status(pkg: str = typer.Argument(None, help="可选：查看某个包的详�
 @app.command()
 def report(pkg: str = typer.Argument(..., help="包名")) -> None:
     """查看某个包的历史审查结论。"""
-    typer.echo(f"[report] 待实现：查看 {pkg!r} 的审查历史")
+    from .commands import report as report_cmd
+
+    report_cmd.run(pkg)
 
 
 def _load_flag_map() -> dict:

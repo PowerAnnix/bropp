@@ -15,7 +15,7 @@ from ..checks.pkgbuild import parse_arrays
 from ..config import load
 from ..decide import decide
 from ..execute import confirm, run_live
-from ..models import PackageRecord, Source, Suggestion
+from ..models import PackageRecord, Source, Suggestion, review_entry
 from ..net import subprocess_env
 from ..paths import cache_home
 from ..render import detail, error, phase, render_install_report, warn
@@ -116,6 +116,7 @@ def _aur(name: str, dry_run: bool) -> None:
     run_live(["makepkg", "-si"], cwd=repo, timeout=build_timeout)
 
     source_hash = hashlib.sha256(pkgbuild_text.encode("utf-8")).hexdigest()
+    now = time.strftime("%Y-%m-%d %H:%M:%S")
     StateStore().upsert(
         PackageRecord(
             name=name,
@@ -124,10 +125,11 @@ def _aur(name: str, dry_run: bool) -> None:
             verdict=review.verdict,
             source_hash=source_hash,
             source_snapshot=parse_arrays(pkgbuild_text),
-            last_reviewed_at=time.strftime("%Y-%m-%d %H:%M:%S"),
+            last_reviewed_at=now,
             notes=review.summary,
             score=score.score,
             suggestion=score.suggestion,
+            review_history=[review_entry(now, review.verdict, score.score, review.summary)],
         )
     )
     phase(f"已安装 {name}")

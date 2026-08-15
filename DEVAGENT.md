@@ -15,15 +15,16 @@
 
 ## 二、当前状态
 
-- 版本 **0.1.9**（`0.1.x` 开发测试，`0.2.0` 正式）
-- **已完成 M0-M11**：骨架、inventory、审查层（LLM 直连）、search、install、配置化、status、remove、update、AUR 综合评分、有界 agent 基础设施、adsearch；另有安全加固（SSRF/提示注入/构建超时/评分只减分）与 update 增量拉取
-- **待做**：M12 `adinstall` 核心、M13 AUR 提取、M14 wine 平台、M15 打包发布；`report` 暂缓
-- 测试 **136 个全绿**
+- 版本 **0.1.10**（`0.1.x` 开发测试，`0.2.0` 正式）
+- **已完成 M0-M11 + report**：骨架、inventory、审查层（LLM 直连）、search、install、配置化、status、remove、update、AUR 综合评分、有界 agent 基础设施、adsearch、report（审查历史）；另有安全加固（SSRF/提示注入/构建超时/评分只减分）、update 增量拉取、依赖递归解析、版本语义比较
+- **MVP 已达成**（见 DEVJOURNAL「最小可用」）：仅靠 bropp 即可完成「装/卸/更新/搜/查」全流程
+- **待做**：M12 `adinstall` 核心、M13 AUR 提取、M14 wine 平台、M15 打包发布
+- 测试 **139 个全绿**
 
 ## 三、开发命令
 
 ```bash
-uv run pytest          # 跑测试（136 个）
+uv run pytest          # 跑测试（139 个）
 uv run bropp <cmd>     # 运行 CLI，如 uv run bropp -Ss foo
 uv add <dep>           # 加运行时依赖
 uv add --dev <dep>     # 加开发依赖
@@ -52,7 +53,7 @@ src/bropp/
 ├── deps.py       # AUR 包间依赖拓扑排序（build_order）
 ├── render.py     # 无框渲染：:: / -> / warning / error 标记 + 各报告
 ├── execute.py    # confirm() 确认闸门 + run_live() 透传输出
-├── commands/     # search/install/inventory/config/status/remove/update 已实现，adinstall 占位
+├── commands/     # search/install/inventory/config/status/remove/update/report 已实现，adinstall 占位
 ├── sources/      # official(搜索/是否安装) + aur(搜索/info/info_batch/外来包/fetch_repo) + flatpak(搜索/已装应用)
 ├── checks/       # git_checks + metadata + pkgbuild（确定性检查 + source/sums/依赖解析，run_all 汇总）
 ├── skills/       # review_pkgbuild.md（markdown 指令模板，importlib.resources 加载）

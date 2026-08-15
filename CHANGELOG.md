@@ -2,6 +2,13 @@
 
 本项目遵循[语义化版本](https://semver.org/lang/zh-CN/)：`0.1.x` 为开发测试阶段，`0.2.0` 起转为正式版。
 
+## [0.1.10] - 2026-08-15
+
+### 新增
+
+- `report` 命令：查看某包的历史审查结论（当前结论 + 审查历史时间线）。`PackageRecord` 新增 `review_history` 字段（向后兼容，旧记录回退空列表），`install` / `update` 审查后追加记录
+- **MVP 达成**：`search` / `install` / `update` / `remove` / `inventory` / `status` / `config` / `report` 全命令可用，仅靠 bropp 即可完成「装 / 卸 / 更新 / 搜 / 查」全流程（见 DEVJOURNAL「最小可用」）
+
 ## [0.1.9] - 2026-08-15
 
 ### 新增

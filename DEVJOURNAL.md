@@ -20,7 +20,7 @@
 | 能力 | 状态 |
 |------|------|
 | 命令 `search` / `install` / `update` / `remove` / `inventory` / `status` / `config` | ✅ 已实现 |
-| 命令 `report`（查审查历史，补齐「审查」闭环） | ⬜ 待实现 |
+| 命令 `report`（查审查历史，补齐「审查」闭环） | ✅ 已实现 |
 | 三源：官方仓库 / Flatpak / AUR | ✅ 已实现 |
 | AUR 审查：确定性检查 + AI 审查 + 综合评分 | ✅ 已实现 |
 | 状态库溯源（`[pool]` / `[AUR]` / … 来源标签） | ✅ 已实现 |
@@ -150,7 +150,7 @@ src/bropp/
 - 实测修复：agent 工具协议改用原生 function calling（deepseek 不遵守文本/JSON 协议）；`run_readonly` 补 grep；`adsearch` 列表输出改为不带 `->`。
 - `tests/test_adsearch.py`（7 个）→ 测试总数 97；实测 `bropp adsearch 网易云音乐` 完整跑通（模式库命中路径，无需 LLM）。
 
-## 测试结果（当前 136 个，全绿）
+## 测试结果（当前 139 个，全绿）
 
 | 文件 | 数量 | 覆盖内容 |
 |------|------|----------|
@@ -160,7 +160,7 @@ src/bropp/
 | `tests/test_decide.py` | 6 | `parse_source`、渠道决策（显式/优先级/未命中） |
 | `tests/test_checks.py` | 23 | pkgbuild 危险模式、metadata、git 单 commit、source/sums 解析与换源 diff、依赖解析 |
 | `tests/test_settings.py` | 5 | schema 默认值、深拷贝独立、档位、示例生成 |
-| `tests/test_state.py` | 7 | 状态库 upsert/get/remove/list_all、损坏 JSON 容错、source_snapshot 序列化与向后兼容 |
+| `tests/test_state.py` | 10 | 状态库 upsert/get/remove/list_all、损坏 JSON 容错、source_snapshot/review_history 序列化与向后兼容、review_entry |
 | `tests/test_rank.py` | 8 | 相关度打分（精确名/前缀/整词/子串/描述/votes 平局/多词/大小写） |
 | `tests/test_score.py` | 14 | 综合评分（减分/加分/AI 只减分/阈值边界/clamp/理由/标签） |
 | `tests/test_agent.py` | 19 | agent 循环/工具协议解析/白名单/步数上限/中止/ask_user 预留/SSRF URL 校验 |

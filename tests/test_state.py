@@ -1,4 +1,4 @@
-from bropp.models import PackageRecord, Source, Verdict
+from bropp.models import PackageRecord, Source, Verdict, review_entry
 from bropp.state import StateStore
 
 
@@ -55,3 +55,22 @@ def test_legacy_record_without_snapshot(tmp_path):
     s = StateStore(p)
     r = s.get("foo")
     assert r.source_snapshot == {}
+
+
+def test_review_history_roundtrip(tmp_path):
+    s = StateStore(tmp_path / "state.json")
+    history = [{"at": "2026-08-15 10:00:00", "verdict": "safe", "score": 85, "summary": "ok"}]
+    s.upsert(PackageRecord(name="foo", source=Source.AUR, review_history=history))
+    assert s.get("foo").review_history == history
+
+
+def test_legacy_record_without_history(tmp_path):
+    p = tmp_path / "state.json"
+    p.write_text('{"version": 1, "packages": {"foo": {"name": "foo", "source": "aur"}}}')
+    s = StateStore(p)
+    assert s.get("foo").review_history == []
+
+
+def test_review_entry_shape():
+    e = review_entry("2026-08-15 10:00:00", Verdict.SAFE, 85, "正常")
+    assert e == {"at": "2026-08-15 10:00:00", "verdict": "safe", "score": 85, "summary": "正常"}

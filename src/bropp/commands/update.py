@@ -17,7 +17,7 @@ from ..checks.pkgbuild import diff_source_sums, parse_arrays, parse_depends
 from ..config import load
 from ..deps import build_order
 from ..execute import confirm, run_live
-from ..models import Source
+from ..models import Source, review_entry
 from ..net import subprocess_env
 from ..paths import BROPUPDATE, cache_home
 from ..render import detail, error, phase, render_update_summary, warn
@@ -108,6 +108,9 @@ def run(dry_run: bool = False) -> None:
             diff_text = "\n".join(f["message"] for f in diff_findings)
             review = DirectReviewer.from_config().review(name=r.name, content=text, diff=diff_text)
             score = compute_score_from_config(findings, cur, review, cfg)
+            r.review_history.append(
+                review_entry(time.strftime("%Y-%m-%d %H:%M:%S"), review.verdict, score.score, review.summary)
+            )
             reviewed.append(
                 {"record": r, "info": cur, "hash": new_hash, "review": review, "findings": findings, "score": score}
             )

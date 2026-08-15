@@ -238,6 +238,37 @@ def render_status_single(record, installed: bool) -> None:
         warn("系统里未安装（状态库记录可能过期）")
 
 
+def render_report(record) -> None:
+    """渲染某包的历史审查报告（当前结论 + 历史记录）。"""
+    phase(f"审查报告：{record.name}")
+    detail(f"渠道 {record.source.value}（{record.source.tag}）")
+    detail(f"版本 {record.version}")
+    vcolor = _VERDICT_COLOR.get(record.verdict.value, "yellow")
+    detail(f"当前结论 [{vcolor}]{_s(record.verdict.value)}[/{vcolor}]")
+    if record.score is not None:
+        detail(f"综合评分 {record.score} · 建议 {_s(suggestion_label(record.suggestion)) if record.suggestion else '（未评级）'}")
+    detail(f"最近审查 {record.last_reviewed_at or '（未审查）'}")
+    if record.notes:
+        detail(f"备注 {record.notes}")
+
+    console.print()
+    phase("审查历史")
+    if not record.review_history:
+        console.print("  -> [dim]（无历史记录）[/dim]")
+        return
+    for h in reversed(record.review_history):
+        v = str(h.get("verdict", "unknown"))
+        vc = _VERDICT_COLOR.get(v, "yellow")
+        score = h.get("score")
+        line = f"  -> {_s(h.get('at', ''))}  [{vc}]{_s(v)}[/{vc}]"
+        if score is not None:
+            line += f"  {score} 分"
+        console.print(line)
+        summary = (h.get("summary") or "").strip()
+        if summary:
+            console.print(f"      [dim]{_s(summary)}[/dim]")
+
+
 def render_update_summary(items: list[dict]) -> None:
     """渲染 AUR 更新摘要。"""
     phase("更新摘要")
