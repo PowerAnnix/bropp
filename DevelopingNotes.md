@@ -87,24 +87,39 @@
 
 > 结论：adinstall / adsearch 是「便利 + 生存」的进阶能力，不在 MVP。实现按**确定性从高到低**推进，一次只打通一个 platform。
 
+**模块边界（先分清，避免混谈）**：
+- **adsearch**（已实现基础版）：回答「包从哪来」——模式库 / agent 侦察 / 问用户，产出 InstallTarget（`name/platform/asset_url/version/deps_hint/update_strategy`）。
+- **adinstall**（未实现）：回答「包怎么装」——消费 InstallTarget，按 platform 构建，产出 `.BROP*` 三件套 → `makepkg` → 审查 + 确认 + 安装 → 记状态库。
+- 下文的「排序」是 **adinstall 的 platform 实现顺序**，不是 adsearch 的。
+
+**获取途径的优先级（2026-08-15 修订：本地包是主路径，非兜底）**：
+- **本地包 > 模式库 > agent 侦察**。
+- 对很多用户（单位信创 / 内网 / 专属软件，如中科院 ARP Client），用户**手里已有 deb / rpm / AppImage / exe**，犯难的不是「包从哪来」而是「包如何部署安装」。故本地包直接转安装是一等入口：`adinstall /path/to/xxx.deb` 直接转，不经 adsearch 侦察。
+- agent 侦察只对「API/Release 明确」的软件可靠（VS Code 7 步、lazygit 5 步），对「SPA 官网 + 动态 CDN」失败（企业微信）。
+
 **排序**：`convert-deb` → `convert-npm` → `build-source` → `wine`（最不可控，最后或搁置）。
 
-**第一步：打通 convert-deb 端到端（最短闭环验证设计）**
-- 流程：`adsearch <软件>` 产出 InstallTarget（platform=convert-deb）→ `adinstall <name>` 读 `~/.cache/bropp/targets/<name>.json` → 下载 .deb（或读本地路径）→ `ar x` + `tar xf` 解包 → 从 `control` 提取包名/版本/描述/依赖 → 依赖映射 → LLM 生成 `.BROPBUILD` → `makepkg -p .BROPBUILD` → 审查 + 确认 + 安装 → 记状态库（`source=converted`）。
+**第一步：本地 deb → pacman 格式（不依赖网络侦察的最短闭环）**
+- 流程：`adinstall <本地.deb>` → `ar x` + `tar xf` 解包 → 从 `control` 提取包名/版本/描述/依赖 → 依赖映射 → LLM 生成 `.BROPBUILD` → `makepkg -p .BROPBUILD` → 审查 + 确认 + 安装 → 记状态库（`source=converted`）。
 - deb→arch 是机械活，`ar` / `tar` 均为系统工具；包名/版本/依赖都从 control **确定性提取**，LLM 只用在「deb 依赖名 → Arch 包名」的映射，其余不依赖 AI。
 
 **依赖映射是硬约束（核心难点）**：
-- deb/npm 依赖名（libc6、libssl3…）与 Arch 包名（glibc、openssl…）不同构，LLM 映射必须经 `pacman -Si`/`pacman -Ss` **核对**，映射不到的依赖要显式报告，而非静默跳过装错。这是「AI 只出建议、pacman 核对」原则在 adinstall 的落点。
+- deb/npm 依赖名（libc6、libssl3…）与 Arch 包名（glibc、openssl…）不同构，LLM 映射必须经 `pacman -Si`/`pacman -Ss` **核对**，映射不到的依赖显式报告，而非静默跳过装错。
 
-**agent 侦察的边界（实测结论，勿高估）**：
-- 对「API/Release 明确」的软件成功率高（VS Code 7 步、lazygit 5 步）；对「SPA 官网 + 动态 CDN」失败（企业微信）。
-- 可靠性排序：**模式库（KNOWN_SOURCES）> agent 侦察 > ask_user 本地包兜底**。模式库现只有 1 条，是最该扩充的；本地包兜底是必需而非可选。
+**git 链条现状**：
+- `aur.fetch_repo`（clone + pull 增量）已实现，但它拉的是 **AUR 的 PKGBUILD 仓库**（install/update 用）。
+- build-source 需要的「拉上游源码仓库」（git clone GitHub 等）**未实现**，属 adinstall；两条路——git clone（对 git 项目）或 download release tarball（对 release 项目）。
 
-**安全边界**：
-- adinstall 审查的对象是 bropp 生成的 `.BROPBUILD`（受控生成），但真实风险在**上游下载的二进制/源码**——convert 与 build 的源、尤其 wine 的 .exe，比 AUR 更不可控。审查 + 确认闸门不能省；wine 因 Windows 二进制最不可控，故最后做。
+**上游二进制：不审查，只警告 + 闸门（2026-08-15 定案）**：
+- 从定位边界、工作量、确定程度看，审查上游二进制（deb 内文件、wine 的 .exe）都不可行。
+- 故 adsearch 给出二进制地址时**明确警告**「存在风险，使用需谨慎」；adinstall 运行时**告知**用户即可。审查不必要，**人工确认闸门不可省**。
+
+**`.BROPUPDATE`：构建时一起生成，不异步（2026-08-15 定案）**：
+- `.BROPUPDATE` 跟随 `.BROPBUILD` / `.BROREMOVE` 在**构建时同一次**生成，基于 InstallTarget 的 `update_strategy` 落地。
+- 理由：update 是高频命令，不该每次烧 LLM 异步侦察（违背「可预测」原则）；源结构变化是少数情况，脚本写成幂等容错，失败时提示重新 `adsearch`。
 
 **架构建议**：
-- `build/` 模块采用与 `sources/` 相同的适配器模式：一个 platform 分派器 + 每个 platform 一个 pipeline 模块（convert_deb / convert_npm / build_source / wine），统一输出 `.BROPBUILD` / `.BROREMOVE` / `.BROPUPDATE` 三件套。
+- `build/` 模块采用与 `sources/` 相同的适配器模式：一个 platform 分派器 + 每 platform 一个 pipeline 模块（convert_deb / convert_npm / build_source / wine），统一输出 `.BROPBUILD` / `.BROREMOVE` / `.BROPUPDATE` 三件套。
 
 ## 路线图（M6 - M15）
 
