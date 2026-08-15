@@ -15,15 +15,15 @@
 
 ## 二、当前状态
 
-- 版本 **0.1.8**（`0.1.x` 开发测试，`0.2.0` 正式）
+- 版本 **0.1.9**（`0.1.x` 开发测试，`0.2.0` 正式）
 - **已完成 M0-M11**：骨架、inventory、审查层（LLM 直连）、search、install、配置化、status、remove、update、AUR 综合评分、有界 agent 基础设施、adsearch；另有安全加固（SSRF/提示注入/构建超时/评分只减分）与 update 增量拉取
 - **待做**：M12 `adinstall` 核心、M13 AUR 提取、M14 wine 平台、M15 打包发布；`report` 暂缓
-- 测试 **117 个全绿**
+- 测试 **136 个全绿**
 
 ## 三、开发命令
 
 ```bash
-uv run pytest          # 跑测试（117 个）
+uv run pytest          # 跑测试（136 个）
 uv run bropp <cmd>     # 运行 CLI，如 uv run bropp -Ss foo
 uv add <dep>           # 加运行时依赖
 uv add --dev <dep>     # 加开发依赖
@@ -48,11 +48,13 @@ src/bropp/
 ├── decide.py     # 渠道决策（官方→AUR；flatpak 仅显式）
 ├── rank.py       # 搜索结果相关度排序（纯确定性打分）
 ├── score.py      # AUR 综合评分：三层信号 → 综合信任分 + 建议等级
+├── version.py    # Arch 风格版本比较（vercmp：epoch/pkgver/pkgrel）
+├── deps.py       # AUR 包间依赖拓扑排序（build_order）
 ├── render.py     # 无框渲染：:: / -> / warning / error 标记 + 各报告
 ├── execute.py    # confirm() 确认闸门 + run_live() 透传输出
 ├── commands/     # search/install/inventory/config/status/remove/update 已实现，adinstall 占位
 ├── sources/      # official(搜索/是否安装) + aur(搜索/info/info_batch/外来包/fetch_repo) + flatpak(搜索/已装应用)
-├── checks/       # git_checks + metadata + pkgbuild（确定性检查，run_all 汇总）
+├── checks/       # git_checks + metadata + pkgbuild（确定性检查 + source/sums/依赖解析，run_all 汇总）
 ├── skills/       # review_pkgbuild.md（markdown 指令模板，importlib.resources 加载）
 └── review/       # base(Reviewer 接口) + direct(DirectReviewer)
 ```
@@ -62,7 +64,8 @@ src/bropp/
 **关键接口（接续开发时复用）：**
 - 渠道：`decide.decide(name, explicit)`；`aur.info/info_batch/search`；`aur.fetch_repo(name, git_base, dest, env=...)`（git 增量拉取，返回 `(ok, err)`）；`official.is_available/is_installed/search`；`flatpak.installed_apps/search`
 - 审查：`DirectReviewer.from_config().review(name=..., content=...)` → `ReviewResult(verdict, confidence, summary, raw)`
-- 检查：`checks.run_all(repo, info, pkgbuild_text) -> list[{"severity","message"}]`
+- 检查：`checks.run_all(repo, info, pkgbuild_text) -> list[{"severity","message"}]`；`checks.pkgbuild.parse_arrays/parse_depends/diff_source_sums`
+- 版本与依赖：`version.vercmp(a, b)`（Arch 语义比较）；`deps.build_order({name: [依赖]})`（拓扑排序，被依赖的先）
 - 状态：`StateStore().get/upsert/remove/list_all`
 - 执行：`execute.confirm(prompt)` + `execute.run_live(cmd, cwd=...)`（透传）；`util.run(cmd, env=...)`（捕获）
 

@@ -130,3 +130,26 @@ def diff_source_sums(old: dict, new: dict) -> list[dict]:
             }
         ]
     return []
+
+
+# 依赖字段（供 update 的构建顺序拓扑排序）
+_DEP_FIELD_RE = re.compile(
+    r"^\s*(?!#)(depends|makedepends|checkdepends)\s*=\s*\(([^)]*)\)",
+    re.MULTILINE,
+)
+
+
+def parse_depends(text: str) -> list[str]:
+    """解析 PKGBUILD 的 depends / makedepends / checkdepends，返回纯净包名（去版本约束、去重）。
+
+    版本约束（`foo>=1.0`、`foo=1.0`）被剥离，只保留包名。只认「行首 + 字段 + = +
+    数组」字面量；变量拼接、`$(...)` 等复杂写法解析不到就跳过（fail-open）。
+    这是「必要」程度的解析，供 update 判断包间依赖顺序（外部依赖由 makepkg 自行处理）。
+    """
+    names: list[str] = []
+    for m in _DEP_FIELD_RE.finditer(text):
+        for tok in _TOKEN_RE.findall(m.group(2)):
+            name = re.sub(r"[<>=].*$", "", _unquote(tok)).strip()
+            if name and name not in names:
+                names.append(name)
+    return names

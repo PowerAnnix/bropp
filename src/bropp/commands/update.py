@@ -13,8 +13,9 @@ import hashlib
 import time
 
 from ..checks import run_all as run_checks
-from ..checks.pkgbuild import diff_source_sums, parse_arrays
+from ..checks.pkgbuild import diff_source_sums, parse_arrays, parse_depends
 from ..config import load
+from ..deps import build_order
 from ..execute import confirm, run_live
 from ..models import Source
 from ..net import subprocess_env
@@ -24,6 +25,7 @@ from ..review.direct import DirectReviewer
 from ..score import compute_score_from_config
 from ..sources import aur
 from ..state import StateStore
+from ..version import vercmp
 
 
 def _hash(text: str) -> str:
@@ -31,13 +33,17 @@ def _hash(text: str) -> str:
 
 
 def find_outdated(records: list, infos: dict) -> list[tuple]:
-    """找出有新版可用的 AUR 包：[(record, info), ...]。"""
+    """找出有新版可用的 AUR 包：[(record, info), ...]。
+
+    版本用 Arch 语义比较（vercmp），而非字符串 `!=`——`1.0-10` 与 `1.0-9`、
+    epoch / pkgrel 差异都能正确识别「确有更新」。
+    """
     outdated = []
     for r in records:
         if r.source != Source.AUR:
             continue
         cur = infos.get(r.name)
-        if cur and cur.get("version") and cur["version"] != r.version:
+        if cur and cur.get("version") and vercmp(cur["version"], r.version) > 0:
             outdated.append((r, cur))
     return outdated
 
@@ -75,6 +81,7 @@ def run(dry_run: bool = False) -> None:
 
     git_base = (cfg.get("build") or {}).get("aur_git_base", "https://aur.archlinux.org")
     reviewed: list[dict] = []
+    deps_map: dict[str, list[str]] = {}
     for r, cur in outdated:
         repo = cache_home() / r.name
         ok, err = aur.fetch_repo(r.name, git_base, repo, env=subprocess_env())
@@ -86,6 +93,7 @@ def run(dry_run: bool = False) -> None:
             warn(f"{r.name}：无 PKGBUILD，跳过")
             continue
         text = pkgbuild.read_text(encoding="utf-8")
+        deps_map[r.name] = parse_depends(text)
         new_hash = _hash(text)
         if new_hash == r.source_hash:
             reviewed.append(
@@ -115,7 +123,13 @@ def run(dry_run: bool = False) -> None:
         return
 
     build_timeout = (cfg.get("build") or {}).get("timeout", 1800.0)
-    for item in reviewed:
+    # 按依赖拓扑序构建：被依赖的包先于依赖它的包（A 依赖 B → 先构建 B）
+    order = build_order(deps_map)
+    by_name = {item["record"].name: item for item in reviewed}
+    for name in order:
+        item = by_name.get(name)
+        if item is None:
+            continue
         r = item["record"]
         repo = cache_home() / r.name
         detail(f"构建 {r.name}")

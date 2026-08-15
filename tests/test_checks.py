@@ -3,7 +3,7 @@ import time
 
 from bropp.checks import git_checks
 from bropp.checks.metadata import analyze as analyze_metadata
-from bropp.checks.pkgbuild import analyze_pkgbuild, diff_source_sums, parse_arrays
+from bropp.checks.pkgbuild import analyze_pkgbuild, diff_source_sums, parse_arrays, parse_depends
 
 
 def test_pkgbuild_dangerous():
@@ -107,6 +107,21 @@ def test_diff_source_sums_local_patch_added_no_alert():
     old = parse_arrays('source=("http://good.example/x.tar.gz")\nsha256sums=("aaa")\n')
     new = parse_arrays('source=("http://good.example/x.tar.gz" "fix.patch")\nsha256sums=("aaa" "bbb")\n')
     assert diff_source_sums(old, new) == []
+
+
+def test_parse_depends_strips_version():
+    text = "depends=('gcc' 'python-foo>=1.0' 'libbar=2.0')\n"
+    assert parse_depends(text) == ["gcc", "python-foo", "libbar"]
+
+
+def test_parse_depends_all_fields():
+    text = "depends=('a')\nmakedepends=('b')\ncheckdepends=('c')\n"
+    assert parse_depends(text) == ["a", "b", "c"]
+
+
+def test_parse_depends_dedup_and_none():
+    assert parse_depends("depends=('a' 'a')\n") == ["a"]
+    assert parse_depends("pkgname=foo\npkgver=1.0\n") == []
 
 
 def test_metadata_orphan():

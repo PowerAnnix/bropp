@@ -97,6 +97,24 @@ bropp 对每个 AUR 包汇总三层信号，打一个**综合信任分**，映�
 
 全部命令同时提供 pacman 风格短 flag（`-S`、`-Ss`、`-Syu`、`-Rs` 等），双轨等价。
 
+### 构建 / 更新 / 移除脚本（`.BROP*`）
+
+converted / built / wine 三类包不是 pacman / AUR 原生的——它们没有 AUR 仓库可 `git pull`，也没有标准 PKGBUILD 可追溯。为了让这类「自己装的包」也能像 AUR 包一样被 build / update / remove 三件套管理，adinstall 会在 `~/.cache/bropp/<name>/` 下为每个包生成三个脚本，构成其完整生命周期：
+
+| 脚本 | 作用 | 谁生成 | 谁执行 | 何时 |
+|------|------|--------|--------|------|
+| `.BROPBUILD` | 构建脚本（与 PKGBUILD 同构，含 `source=`、`build()`、依赖） | adinstall（LLM 生成） | `makepkg -p .BROPBUILD` | 安装 / 构建时 |
+| `.BROREMOVE` | 移除脚本（清理 pacman 追踪不到的副作用，如 wine prefix） | adinstall（LLM 生成） | `remove` 命令 | 卸载时 |
+| `.BROPUPDATE` | 更新脚本（幂等地判断「是否有新版本」并更新） | adinstall（LLM 生成） | `update` 命令 | 更新时 |
+
+要点：
+
+- **三个脚本是「bropp 自建包」的生命周期契约**，替代 AUR 的 PKGBUILD + git 仓库；仅 converted / built / wine 三类使用，AUR 包走 PKGBUILD + `git pull`，与它们无关。
+- **LLM 只生成、绝不执行**：脚本由 adinstall 的 agent 写进缓存目录（写权限仅限缓存），真正执行永远由主程序在 `makepkg` / `bash` 里进行，且经过人工确认闸门。
+- 脚本名集中定义在 `paths.py` 常量（`BROPBUILD` / `BROREMOVE` / `BROPUPDATE`），各处统一引用、不硬编码字符串。
+
+> 当前落地状态：`remove` 已执行 `.BROREMOVE`，`update` 已预留 `.BROPUPDATE` 执行入口（`_update_managed`）；`.BROPBUILD` 的生成与执行依赖 `adinstall`（未落地）。
+
 ### 项目结构
 
 ```
@@ -118,7 +136,7 @@ bropp/
 │   ├── sources/              # 渠道适配器（official/flatpak/aur/npm/github/deb）
 │   ├── checks/               # 确定性安全检查
 │   ├── skills/               # 指令模板（markdown）
-│   ├── build/                # adinstall：构建类型分派 + .BROPBUILD/.BROREMOVE 生成
+│   ├── build/                # adinstall：构建类型分派 + .BROPBUILD/.BROREMOVE/.BROPUPDATE 生成
 │   └── review/               # AI 审查层（base + direct）
 └── tests/
 ```

@@ -2,6 +2,17 @@
 
 本项目遵循[语义化版本](https://semver.org/lang/zh-CN/)：`0.1.x` 为开发测试阶段，`0.2.0` 起转为正式版。
 
+## [0.1.9] - 2026-08-15
+
+### 新增
+
+- **AUR 依赖递归解析**：`checks/pkgbuild.py` 新增 `parse_depends()`（解析 `depends`/`makedepends`/`checkdepends`，剥离版本约束）；`deps.py` 新增 `build_order()` 拓扑排序。`update` 在构建前按依赖序排序——被依赖的 AUR 包先于依赖它的包构建，避免 `makepkg -si` 因依赖未装而失败（集合外的官方/已装依赖仍由 makepkg 自行处理）
+- **版本比较语义化**：新增 `version.py`（`vercmp`，Arch 风格 epoch/pkgver/pkgrel 比较）；`find_outdated` 改用语义比较替代字符串 `!=`，`1.0-10` vs `1.0-9`、epoch、pkgrel 差异都能正确识别「确有更新」
+
+### 文档
+
+- README 补「构建 / 更新 / 移除脚本（`.BROP*`）」小节，集中说明 `.BROPBUILD`/`.BROREMOVE`/`.BROPUPDATE` 的作用、生成方、执行方与时机
+
 ## [0.1.8] - 2026-08-15
 
 ### 新增
