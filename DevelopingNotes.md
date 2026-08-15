@@ -177,6 +177,12 @@
 
 > 后续新想法按「日期 · 内容 · 状态」记录在此。
 
+### 2026-08-15 · 新指令的 flag 映射 · 待评估
+
+- 问题：bropp 相对 pacman 的新指令（adsearch/adinstall/report）是否需要映射到短 flag？
+- 初步判断：不建议强造 pacman 风格 flag（污染肌肉记忆、新指令低频、子命令已直观）；若将来需要，用 `-A` 系列（A=Advanced/Any source）作为 bropp 自己的命名空间，与 pacman 的 S/R/Q 区分（如 `-As`=adsearch、`-Ai`=adinstall）。
+- 状态：待评估，不阻塞 adinstall 主线。
+
 ### 2026-08-13 · Agent Update（自更新机制）· 待评估
 
 **原始构想**：bropp 面向个人使用 + 开源分发，用户水平与精力有限、不会频繁更新。故提供内置 agent，用户反馈问题/不顺手处/改进点，agent 便捷地完成「本地源码修改 → 构建 → 再分发」的自更新，让每个人的 bropp 都是"独一份、属于自己的"。
