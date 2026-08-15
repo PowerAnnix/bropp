@@ -6,6 +6,12 @@ from bropp.build.convert_deb import (
     render_bropbuild,
     split_deb_version,
 )
+from bropp.build.convert_npm import (
+    npm_to_pkgname,
+    parse_package_json,
+    render_bropbuild as render_bropbuild_npm,
+    sanitize_npm_version,
+)
 from bropp.models import Platform
 
 
@@ -68,5 +74,33 @@ def test_render_bropbuild_epoch():
 
 def test_detect_platform():
     assert detect_platform("foo.deb") is Platform.CONVERT_DEB
+    assert detect_platform("foo.tgz") is Platform.CONVERT_NPM
     assert detect_platform("foo.exe") is Platform.WINE
     assert detect_platform("foo.txt") is None
+
+
+def test_parse_package_json():
+    assert parse_package_json('{"name": "lodash", "version": "4.17.21"}') == {
+        "name": "lodash",
+        "version": "4.17.21",
+    }
+    assert parse_package_json("not json") == {}
+
+
+def test_npm_to_pkgname():
+    assert npm_to_pkgname("lodash") == "nodejs-lodash"
+    assert npm_to_pkgname("@babel/core") == "nodejs-babel-core"
+
+
+def test_sanitize_npm_version():
+    assert sanitize_npm_version("1.0.0") == "1.0.0"
+    assert sanitize_npm_version("1.0.0-beta.1") == "1.0.0_beta.1"
+
+
+def test_render_bropbuild_npm():
+    b = render_bropbuild_npm("nodejs-lodash", "4.17.21", "Lodash", "lodash.tgz")
+    assert "pkgname=nodejs-lodash" in b
+    assert "pkgver=4.17.21" in b
+    assert "depends=('nodejs')" in b
+    assert 'source=("lodash.tgz")' in b
+    assert "/usr/lib/node_modules/nodejs-lodash" in b

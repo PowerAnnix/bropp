@@ -23,7 +23,7 @@ def run(arg: str) -> None:
     if p.is_file():
         platform = detect_platform(arg)
         if platform is None:
-            error(f"无法识别文件类型：{arg}（当前支持 .deb）")
+            error(f"无法识别文件类型：{arg}（当前支持 .deb / .tgz）")
             return
         target = InstallTarget(name=p.stem, platform=platform, asset_url=str(p.resolve()))
         dispatch(target)

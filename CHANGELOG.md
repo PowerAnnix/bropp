@@ -2,6 +2,12 @@
 
 本项目遵循[语义化版本](https://semver.org/lang/zh-CN/)：`0.1.x` 为开发测试阶段，`0.2.0` 起转为正式版。
 
+## [0.1.12] - 2026-08-15
+
+### 新增
+
+- `adinstall` 支持 convert-npm：`adinstall /path/to/xxx.tgz` 把 npm 包转成 pacman 包。新增 `build/convert_npm.py`：解包读 package.json → 生成 `.BROPBUILD`（装到 `/usr/lib/node_modules`、`depends=('nodejs')`）→ 确认闸门 → `makepkg -p`。npm 依赖不映射到 Arch（生态不同构），安装时显式警告依赖缺口
+
 ## [0.1.11] - 2026-08-15
 
 ### 新增
