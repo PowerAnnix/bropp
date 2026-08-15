@@ -2,6 +2,12 @@
 
 本项目遵循[语义化版本](https://semver.org/lang/zh-CN/)：`0.1.x` 为开发测试阶段，`0.2.0` 起转为正式版。
 
+## [0.1.13] - 2026-08-15
+
+### 新增
+
+- `adinstall` 支持 build-source：`adinstall /path/to/foo-1.2.3.tar.gz`（或本地源码目录）从源码编译。新增 `build/build_source.py`：解包 → 确定性检测构建系统（cmake/make/meson/python/go/rust/autotools）→ 列目录 → **单次 LLM 生成 `.BROPBUILD`** → 确认闸门 → `makepkg -p` → 记状态库（`source=built`）。有界重试（`build.max_retries`）后续补
+
 ## [0.1.12] - 2026-08-15
 
 ### 新增

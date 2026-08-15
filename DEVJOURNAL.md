@@ -150,7 +150,7 @@ src/bropp/
 - 实测修复：agent 工具协议改用原生 function calling（deepseek 不遵守文本/JSON 协议）；`run_readonly` 补 grep；`adsearch` 列表输出改为不带 `->`。
 - `tests/test_adsearch.py`（7 个）→ 测试总数 97；实测 `bropp adsearch 网易云音乐` 完整跑通（模式库命中路径，无需 LLM）。
 
-## 测试结果（当前 151 个，全绿）
+## 测试结果（当前 154 个，全绿）
 
 | 文件 | 数量 | 覆盖内容 |
 |------|------|----------|
@@ -169,7 +169,7 @@ src/bropp/
 | `tests/test_update.py` | 6 | `find_outdated`（vercmp 语义）、`_hash` |
 | `tests/test_version.py` | 7 | Arch 版本比较（epoch/pkgver/pkgrel/prerelease） |
 | `tests/test_deps.py` | 6 | 依赖拓扑排序（传递/环降级/外部依赖忽略） |
-| `tests/test_build.py` | 11 | deb control/依赖字段解析、内置映射、版本拆分、`.BROPBUILD` 渲染、platform 检测、npm package.json/包名/版本/渲染 |
+| `tests/test_build.py` | 14 | deb control/依赖字段解析、内置映射、版本拆分、`.BROPBUILD` 渲染、platform 检测、npm package.json/包名/版本/渲染、build-source 文件名拆分/构建系统检测/脚本清理 |
 
 运行方式：`uv run pytest`（依赖 `pytest`，dev 依赖）。
 

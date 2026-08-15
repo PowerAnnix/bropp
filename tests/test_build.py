@@ -1,4 +1,5 @@
 from bropp.build import detect_platform
+from bropp.build.build_source import clean_bropbuild, detect_build_system, split_filename
 from bropp.build.convert_deb import (
     builtin_map,
     parse_control,
@@ -75,8 +76,27 @@ def test_render_bropbuild_epoch():
 def test_detect_platform():
     assert detect_platform("foo.deb") is Platform.CONVERT_DEB
     assert detect_platform("foo.tgz") is Platform.CONVERT_NPM
+    assert detect_platform("foo.tar.gz") is Platform.BUILD_SOURCE
+    assert detect_platform("foo.zip") is Platform.BUILD_SOURCE
     assert detect_platform("foo.exe") is Platform.WINE
     assert detect_platform("foo.txt") is None
+
+
+def test_split_filename():
+    assert split_filename("foo-1.2.3.tar.gz") == ("foo", "1.2.3")
+    assert split_filename("foo_2.0.tar.xz") == ("foo", "2.0")
+    assert split_filename("bar.zip") == ("bar", "1.0")
+
+
+def test_detect_build_system(tmp_path):
+    assert detect_build_system(tmp_path) == "unknown"
+    (tmp_path / "CMakeLists.txt").write_text("")
+    assert detect_build_system(tmp_path) == "cmake"
+
+
+def test_clean_bropbuild():
+    assert clean_bropbuild("```\npkgname=foo\n```") == "pkgname=foo"
+    assert clean_bropbuild("pkgname=foo") == "pkgname=foo"
 
 
 def test_parse_package_json():

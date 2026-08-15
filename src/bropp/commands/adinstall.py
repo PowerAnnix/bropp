@@ -13,7 +13,7 @@ import json
 from pathlib import Path
 
 from ..build import detect_platform, dispatch
-from ..models import InstallTarget
+from ..models import InstallTarget, Platform
 from ..paths import cache_home
 from ..render import error
 
@@ -23,13 +23,19 @@ def run(arg: str) -> None:
     if p.is_file():
         platform = detect_platform(arg)
         if platform is None:
-            error(f"无法识别文件类型：{arg}（当前支持 .deb / .tgz）")
+            error(f"无法识别文件类型：{arg}（当前支持 .deb / .tgz / .tar.gz / .zip）")
             return
         target = InstallTarget(name=p.stem, platform=platform, asset_url=str(p.resolve()))
         dispatch(target)
         return
 
-    # 不是现存文件：含路径分隔符或带扩展名 → 视为"文件不存在"，而非"包名"
+    if p.is_dir():
+        # 本地源码目录 → build-source
+        target = InstallTarget(name=p.name, platform=Platform.BUILD_SOURCE, asset_url=str(p.resolve()))
+        dispatch(target)
+        return
+
+    # 不是现存文件/目录：含路径分隔符或带扩展名 → 视为"文件不存在"，而非"包名"
     if "/" in arg or p.suffix:
         error(f"文件不存在：{arg}")
         return
