@@ -30,6 +30,20 @@
 - 现状：三渠道均只做了 `--dry-run` 验证；真实安装（`sudo pacman`/`makepkg -si`/`flatpak install`）未执行。
 - 待验证：确认闸门交互、`run_live` 透传、装后状态库写入。
 
+### 6. adinstall 三个 platform 的真实安装
+- 现状：convert-deb / convert-npm / build-source 的纯函数与「解包读元数据」已端到端验证（构造真实 deb / tgz / tarball），但**真实 `makepkg -p .BROPBUILD -si` 未执行**（需 sudo + 真机）。
+- 待验证（beta release 实机）：
+  - convert-deb：真实 .deb 转成 pacman 包、`ar`/`tar` 解包、依赖映射 + `pacman -Si` 核对、`.BROPBUILD` 能否被 `makepkg` 正常构建安装。
+  - convert-npm：真实 .tgz 解包、`/usr/lib/node_modules` 布局、`nodejs` 运行时依赖。
+  - build-source：LLM 生成的 `.BROPBUILD` 质量、`makepkg -s` 装依赖 + `makepkg -Cf` 构建 + 有界重试的真实收敛（`build.max_retries`）、`makepkg -i` 安装。
+
+### 7. adsearch 的 agent 侦察（确定档 / 模糊档）
+- 现状：`build_recon_prompt` 已改造为「asset_url 可空 + 确定/模糊边界」，但**未用真实 LLM 跑过 agent 侦察**（现有测试只 mock 了 prompt 结构）。
+- 待验证（真实 LLM）：
+  - 确定档（如 VS Code / lazygit）：agent 能否给直链 + 正确 platform。
+  - 模糊档（如企业微信 / 动态 CDN 官网）：agent 能否克制地给「途径 + 建议」、asset_url 留空，而不是硬猜直链。
+  - 依赖映射（convert-deb 的 `_llm_map_deps`）：真实 LLM 输出能否被 `parse_agent_output` 正确解析。
+
 ## 二、边界情况待覆盖
 
 - `parse_pacman_search`：epoch（`1:xxx`）、`[已安装: ...]` 标注、无描述行、超长描述、多仓库同名包、`(group)` 后缀。

@@ -87,3 +87,5 @@ def test_build_recon_prompt():
     # 确定/模糊边界：不强求直链
     assert "不要硬猜 asset_url" in p
     assert "获取途径" in p
+    # 占位符全部被替换
+    assert "{{" not in p

@@ -2,6 +2,13 @@
 
 本项目遵循[语义化版本](https://semver.org/lang/zh-CN/)：`0.1.x` 为开发测试阶段，`0.2.0` 起转为正式版。
 
+## [0.1.15] - 2026-08-15
+
+### 变更
+
+- LLM 提示词从代码分离到 `skills/`（新增 `adsearch_recon.md` / `build_bropbuild.md` / `map_deps.md`），代码只加载模板 + 注入动态数据；`skills/` 现含 4 个指令模板
+- TESTS.md 补充 adinstall 实机测试项（convert-deb/npm/build-source 真实安装、adsearch agent 侦察确定/模糊档），供 beta release 实机验证
+
 ## [0.1.14] - 2026-08-15
 
 ### 新增

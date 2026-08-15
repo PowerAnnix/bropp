@@ -56,7 +56,7 @@ src/bropp/
 ├── commands/     # search ✅ / install ✅ / inventory ✅ / config ✅ / status ✅ / remove ✅ / update ✅ / adinstall ✅(convert-deb) / report ✅
 ├── sources/      # official ✅ / aur ✅ / flatpak ✅（search/info/foreign + 纯解析函数）
 ├── checks/       # git_checks / metadata / pkgbuild 确定性检查
-├── skills/       # review_pkgbuild.md（markdown 指令模板）
+├── skills/       # markdown 指令模板（review_pkgbuild / adsearch_recon / build_bropbuild / map_deps）
 └── review/       # base（Reviewer 接口）+ direct（DirectReviewer）
 ```
 
@@ -162,7 +162,7 @@ src/bropp/
 - **文档偏差**：README 结构图 `build/` 仍标「未落地」、命令族表 `adinstall` 仍标「未落地」、现状与愿景仍写「adinstall 尚未落地」→ 全部更新为「convert-deb/npm/build-source 已落地，wine 待做」。
 - **新增**：README 补「依赖（运行环境）」节（必需/按需分层 + 缺失时的降级行为）；DEVAGENT 固化「五之二 深呼吸」checklist。
 
-## 测试结果（当前 157 个，全绿）
+## 测试结果（当前 158 个，全绿）
 
 | 文件 | 数量 | 覆盖内容 |
 |------|------|----------|
@@ -182,13 +182,14 @@ src/bropp/
 | `tests/test_version.py` | 7 | Arch 版本比较（epoch/pkgver/pkgrel/prerelease） |
 | `tests/test_deps.py` | 6 | 依赖拓扑排序（传递/环降级/外部依赖忽略） |
 | `tests/test_build.py` | 14 | deb control/依赖字段解析、内置映射、版本拆分、`.BROPBUILD` 渲染、platform 检测、npm package.json/包名/版本/渲染、build-source 文件名拆分/构建系统检测/脚本清理 |
+| `tests/test_skills.py` | 1 | skills 4 个指令模板均可加载 |
 
 运行方式：`uv run pytest`（依赖 `pytest`，dev 依赖）。
 
 ## 当前状态与下一步
 
-**已完成**：M0 骨架、M1 inventory、M2 审查层（LLM 直连）、M3 search、M4 install、M5 配置化、M6 status、M7 remove、M8 update、M9 AUR 综合评分、M10 有界 agent 基础设施、M11 adsearch。
+**已完成**：M0 骨架、M1 inventory、M2 审查层（LLM 直连）、M3 search、M4 install、M5 配置化、M6 status、M7 remove、M8 update、M9 AUR 综合评分、M10 有界 agent 基础设施、M11 adsearch、M12 adinstall（convert-deb/convert-npm/build-source + 有界重试）、report（审查历史）；另有安全加固、update 增量拉取、依赖递归解析、版本语义比较。
 
-**待做**：M12 `adinstall` 核心、M13 AUR 提取、M14 wine 平台、M15 打包发布。`report` 暂缓。
+**待做**：M13 AUR 提取、M14 wine 平台、M15 打包发布（0.2.0）。
 
 待测试的细节见 [TESTS.md](./TESTS.md)；Agent 接续开发见 [DEVAGENT.md](./DEVAGENT.md)。
