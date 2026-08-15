@@ -111,6 +111,13 @@
   - `adinstall /path/to/本地文件`：按扩展名判 platform，包名从文件提取（deb 读 control）。
 - **确认闸门做在 adinstall**（adsearch 是只读侦察，无需闸门）：卡在「生成 `.BROPBUILD` 之后、`makepkg` 之前」——展示「将装什么 + 来源 + 依赖映射 + 二进制风险警告」，再 `confirm("确认安装？")`，复用 `install._aur` 的「展示 → 确认 → 执行」模式。
 
+**包管理形态定案：pacman 封装，而非 bropp 自定义包（2026-08-15）**：
+
+- 结论：converted/built/wine 一律**封装成 pacman 包**（方案 A），与 AUR 包享受同一套 `pacman -Q/-Rns/-Qo`、依赖管理、版本管理；不做「bropp 自定义包」形态（方案 B）。
+- **`.BROP*` 三件套是「补 pacman 管不到的部分」，不是「替代 pacman」**：`.BROPBUILD`=构建脚本；`.BROREMOVE`=清理 pacman 追踪不到的副作用（wine prefix、~/.config 残留）——**即使封装，wine 的 prefix 仍需要 `.BROREMOVE`**；`.BROPUPDATE`=查上游新版本 + 触发重建（pacman 不追踪 converted 包的上游）。
+- 反对方案 B 的理由：① 放弃统一管理 = 重复造轮子 + 文件残留风险；② 跨发行版是伪需求/过早（bropp 核心是 Arch/AUR 生态）；③ 打断与 AUR 包的一致性。
+- 边界：若未来真做「跨发行版多源包管理器」，属战略级 pivot，需单独立项，不在 adinstall 实现细节内。
+
 **模糊需求场景（需求 → 选型，2026-08-15 定案：方向 A）**：
 
 - 场景：用户给的不是确定软件名，而是需求描述（如「入门级修图的轻量软件」）。
