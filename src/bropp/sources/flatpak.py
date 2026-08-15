@@ -27,6 +27,12 @@ def installed_apps() -> list[str]:
     return [line.strip() for line in result.stdout.splitlines() if line.strip()]
 
 
+def app_version(appid: str) -> str:
+    """返回已安装 flatpak 应用的版本；失败返回空。"""
+    result = run(["flatpak", "info", "--show-version", appid])
+    return result.stdout.strip() if result.ok else ""
+
+
 def parse_flatpak_search(stdout: str) -> list[dict]:
     """解析 `flatpak search --columns=application,description` 输出（制表符分隔）。"""
     results: list[dict] = []

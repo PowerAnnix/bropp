@@ -138,20 +138,26 @@ bropp/
 ├── src/bropp/
 │   ├── cli.py                # 入口：命令分发
 │   ├── config.py             # 配置读取（渠道优先级、LLM 模型等）
+│   ├── settings.py           # 集中配置 schema（default/type/help/tier 三档）
 │   ├── state.py              # 状态库读写（JSON，版本化）
 │   ├── models.py             # 数据类型
 │   ├── llm.py                # LLM 抽象层（OpenAI 兼容接口）
 │   ├── agent.py              # 有界 agent：白名单工具 + 步数上限 + 可中止
 │   ├── decide.py             # 渠道决策逻辑
+│   ├── deps.py               # AUR 包间依赖拓扑排序
+│   ├── version.py            # Arch 风格版本比较
 │   ├── rank.py               # 搜索结果相关度排序
 │   ├── render.py             # 人话报告渲染
 │   ├── execute.py            # 真正执行 pacman/flatpak/git，带确认闸门
-│   ├── commands/             # 各子命令的编排
-│   ├── sources/              # 渠道适配器（official/flatpak/aur/npm/github/deb）
-│   ├── checks/               # 确定性安全检查
+│   ├── paths.py              # XDG 路径 + .BROP* 脚本名常量
+│   ├── net.py                # 代理 + make_client
+│   ├── util.py               # run()：封装 subprocess
+│   ├── commands/             # 子命令编排（search/install/update/remove/inventory/status/config/report）
+│   ├── sources/              # 渠道适配器（official/flatpak/aur/npm/github）
+│   ├── checks/               # 确定性安全检查（git/metadata/pkgbuild）
 │   ├── skills/               # 指令模板（markdown）
-│   ├── build/                # adinstall：构建类型分派 + .BROPBUILD/.BROREMOVE/.BROPUPDATE 生成
-│   └── review/               # AI 审查层（base + direct）
+│   ├── review/               # AI 审查层（base + direct）
+│   └── build/                # （未落地）adinstall：构建类型分派 + .BROP* 生成
 └── tests/
 ```
 

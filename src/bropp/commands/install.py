@@ -21,7 +21,7 @@ from ..paths import cache_home
 from ..render import detail, error, phase, render_install_report, warn
 from ..review.direct import DirectReviewer
 from ..score import compute_score_from_config
-from ..sources import aur
+from ..sources import aur, flatpak, official
 from ..state import StateStore
 
 
@@ -52,7 +52,9 @@ def _official(name: str, dry_run: bool) -> None:
         warn("已取消")
         return
     run_live(["sudo", "pacman", "-S", name])
-    StateStore().upsert(PackageRecord(name=name, source=Source.OFFICIAL))
+    StateStore().upsert(
+        PackageRecord(name=name, source=Source.OFFICIAL, version=official.installed_version(name))
+    )
 
 
 def _flatpak(appid: str, dry_run: bool) -> None:
@@ -65,7 +67,9 @@ def _flatpak(appid: str, dry_run: bool) -> None:
         warn("已取消")
         return
     run_live(["flatpak", "install", "-y", appid])
-    StateStore().upsert(PackageRecord(name=appid, source=Source.FLATPAK))
+    StateStore().upsert(
+        PackageRecord(name=appid, source=Source.FLATPAK, version=flatpak.app_version(appid))
+    )
 
 
 def _aur(name: str, dry_run: bool) -> None:
@@ -117,7 +121,12 @@ def _aur(name: str, dry_run: bool) -> None:
 
     source_hash = hashlib.sha256(pkgbuild_text.encode("utf-8")).hexdigest()
     now = time.strftime("%Y-%m-%d %H:%M:%S")
-    StateStore().upsert(
+    store = StateStore()
+    # 重装场景：保留已有审查历史，追加本次结论（而非整体覆盖丢失历史）
+    existing = store.get(name)
+    history = list(existing.review_history) if existing else []
+    history.append(review_entry(now, review.verdict, score.score, review.summary))
+    store.upsert(
         PackageRecord(
             name=name,
             source=Source.AUR,
@@ -129,7 +138,7 @@ def _aur(name: str, dry_run: bool) -> None:
             notes=review.summary,
             score=score.score,
             suggestion=score.suggestion,
-            review_history=[review_entry(now, review.verdict, score.score, review.summary)],
+            review_history=history,
         )
     )
     phase(f"已安装 {name}")

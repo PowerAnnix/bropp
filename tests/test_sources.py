@@ -2,7 +2,7 @@ import subprocess
 
 from bropp.sources.aur import fetch_repo, parse_aur_info, parse_aur_search, parse_qm
 from bropp.sources.flatpak import parse_flatpak_search
-from bropp.sources.official import parse_pacman_search
+from bropp.sources.official import parse_pacman_q, parse_pacman_search
 from bropp.util import CmdResult
 
 
@@ -34,6 +34,13 @@ def test_parse_pacman_search():
     assert results[0]["description"].startswith("Fast")
     assert results[1]["name"] == "firefox-portable"
     assert results[1]["repo"] == "archlinuxcn"
+
+
+def test_parse_pacman_q():
+    assert parse_pacman_q("foo 1.0-1\n") == "1.0-1"
+    assert parse_pacman_q("bar 2:3.0-2\n") == "2:3.0-2"
+    assert parse_pacman_q("") == ""
+    assert parse_pacman_q("noversion\n") == ""
 
 
 def test_parse_flatpak_search():

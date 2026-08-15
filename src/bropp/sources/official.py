@@ -15,6 +15,20 @@ def is_installed(name: str) -> bool:
     return run(["pacman", "-Q", name]).ok
 
 
+def parse_pacman_q(stdout: str) -> str:
+    """解析 `pacman -Q <name>` 的单行输出，返回版本；无输出返回空。"""
+    line = stdout.strip().splitlines()[0] if stdout.strip() else ""
+    if " " in line:
+        return line.split(" ", 1)[1]
+    return ""
+
+
+def installed_version(name: str) -> str:
+    """返回已安装包的版本（pacman -Q）；未安装返回空。"""
+    result = run(["pacman", "-Q", name])
+    return parse_pacman_q(result.stdout) if result.ok else ""
+
+
 def parse_pacman_search(stdout: str) -> list[dict]:
     """解析 `pacman -Ss` 输出，返回 [{name, repo, version, description}, ...]。"""
     results: list[dict] = []
