@@ -150,7 +150,19 @@ src/bropp/
 - 实测修复：agent 工具协议改用原生 function calling（deepseek 不遵守文本/JSON 协议）；`run_readonly` 补 grep；`adsearch` 列表输出改为不带 `->`。
 - `tests/test_adsearch.py`（7 个）→ 测试总数 97；实测 `bropp adsearch 网易云音乐` 完整跑通（模式库命中路径，无需 LLM）。
 
-## 测试结果（当前 154 个，全绿）
+## 深呼吸（定期审查记录）
+
+> 按 DEVAGENT「五之二 深呼吸」checklist 执行，记录每次发现与修补。
+
+### 2026-08-15（第一次深呼吸）
+
+- **版本兼容 bug**：`requires-python = ">=3.10"` 但 `tarfile.extractall(filter="data")` 是 Python 3.12 才有的参数 → 改 `requires-python = ">=3.12"`。
+- **死代码**：`build/build_source.py` 未使用的 `from ..util import run` → 删除。
+- **误报修复**：`checks/pkgbuild.py` 的 `rm -rf`（medium）与 `systemd`（medium）误报严重——`rm -rf "${pkgdir}"`、写 service 文件是标准做法，几乎每个正常包都中招 → `rm -rf` 改为只报危险目标（`/`、`$HOME`、`~`），`systemd` 降为 info（提示不扣分）。
+- **文档偏差**：README 结构图 `build/` 仍标「未落地」、命令族表 `adinstall` 仍标「未落地」、现状与愿景仍写「adinstall 尚未落地」→ 全部更新为「convert-deb/npm/build-source 已落地，wine 待做」。
+- **新增**：README 补「依赖（运行环境）」节（必需/按需分层 + 缺失时的降级行为）；DEVAGENT 固化「五之二 深呼吸」checklist。
+
+## 测试结果（当前 157 个，全绿）
 
 | 文件 | 数量 | 覆盖内容 |
 |------|------|----------|
@@ -158,7 +170,7 @@ src/bropp/
 | `tests/test_review.py` | 10 | `extract_json`/`parse_verdict`、`LLM.complete`（MockTransport）、`llm_from_config`、`DirectReviewer` |
 | `tests/test_net.py` | 2 | 代理 URL/子进程环境变量 |
 | `tests/test_decide.py` | 6 | `parse_source`、渠道决策（显式/优先级/未命中） |
-| `tests/test_checks.py` | 23 | pkgbuild 危险模式、metadata、git 单 commit、source/sums 解析与换源 diff、依赖解析 |
+| `tests/test_checks.py` | 26 | pkgbuild 危险模式、metadata、git 单 commit、source/sums 解析与换源 diff、依赖解析、rm-rf/systemd 误报消除 |
 | `tests/test_settings.py` | 5 | schema 默认值、深拷贝独立、档位、示例生成 |
 | `tests/test_state.py` | 10 | 状态库 upsert/get/remove/list_all、损坏 JSON 容错、source_snapshot/review_history 序列化与向后兼容、review_entry |
 | `tests/test_rank.py` | 8 | 相关度打分（精确名/前缀/整词/子串/描述/votes 平局/多词/大小写） |

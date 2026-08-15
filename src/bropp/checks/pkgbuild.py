@@ -8,8 +8,10 @@ _PATTERNS: list[tuple[str, str, str]] = [
     (r"curl\b.*\|\s*(sh|bash)", "high", "curl | sh 远程执行"),
     (r"wget\b.*\|\s*(sh|bash)", "high", "wget | sh 远程执行"),
     (r"\bbase64\b|\beval\b", "medium", "疑似混淆（base64/eval）"),
-    (r"\brm\s+-rf\b", "medium", "含 rm -rf 破坏性操作"),
-    (r"systemd|ExecStart|\.service", "medium", "疑似写入 systemd 单元/自启动"),
+    # 只对危险目标（根/家目录）告警；`rm -rf "${pkgdir}"` 等正常清理不误报
+    (r"\brm\s+-rf\s+(/\*|\/|\$HOME|~)", "high", "rm -rf 危险目标（根目录/家目录）"),
+    # 写 service 文件本身是标准做法，降为 info 仅提示、不扣分
+    (r"systemd|ExecStart|\.service", "info", "包含 systemd 单元/自启动，安装后请检查"),
     (r"\b(curl|wget)\b", "low", "构建时下载内容"),
 ]
 

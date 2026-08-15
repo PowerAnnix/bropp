@@ -82,6 +82,16 @@ src/bropp/
 7. **命名坑**：命令模块入口函数叫 `run()`，会遮蔽 `util.run`。当前 install/update 已改用 `aur.fetch_repo` 不再需要 `util.run`；若未来命令模块要用 `util.run`，import 时用别名 `from ..util import run as capture`。
 8. **渠道优先级**：官方 > Flatpak > AUR（谨慎处理：综合评分 + 建议）> converted/built（最后手段，走 `adinstall`）。AUR 不舍弃，而是用「确定性检查 + 元数据信号 + AI 审查」打综合信任分，给「推荐/谨慎/不建议」建议。
 
+## 五之二、深呼吸（定期审查，K.I.S.S.）
+
+> 每次「深呼吸」按此 checklist 审查，结果记入 DEVJOURNAL。诚实且优雅——避免代码与文档在迭代中腐化。
+
+1. **简化/优化**：扫一遍代码，找可简化的逻辑、可合并的重复、可删除的死代码（未用 import、未接线模块）。
+2. **bug 修复**：找边界问题、版本兼容（如 requires-python 与所用特性的匹配）、错误处理缺口。
+3. **开发标准符合度**：所有可调变量是否进 `settings.py`（而非硬编码魔法数字）；输出标记是否统一（`::`/`->`/`warning:`/`error:`）；动态文本是否 `_s()` 转义；脚本名是否走 `paths.py` 常量；命名坑是否回避。
+4. **测试覆盖**：新代码是否有纯函数测试；跑全量 `pytest` 确认全绿。
+5. **文档偏差**：README/DEVAGENT/DEVJOURNAL/DevelopingNotes 与代码是否一致（结构图、命令表、版本号、测试数、「已实现/建设中」表述、依赖清单）。
+
 ## 六、已知坑（实测踩过）
 
 - `commands/install.py` 里 `def run()` 遮蔽了 `util.run`（报 `unexpected keyword argument 'env'`），已用 `capture` 别名解决。

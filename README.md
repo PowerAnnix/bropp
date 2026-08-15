@@ -39,10 +39,10 @@ bropp 的目标不是"又一个下载器"，而是一套**多源统一、带护�
 
 ### 现状与愿景（诚实说明）
 
-- **已实现**：官方仓库 / Flatpak / AUR 的搜索、安装、更新、卸载；AUR 审查（确定性检查 + AI 审查 + 综合评分）；状态库溯源；git 增量更新；依赖递归解析；版本语义比较。
-- **建设中**：`adinstall`（deb / npm / 源码转换、wine 安装）尚未落地；`adsearch` 已能产出「安装目标文档」但缺少消费端；`converted` / `built` / `wine` 三类目前还没有真实记录产生。
+- **已实现**：官方仓库 / Flatpak / AUR 的搜索、安装、更新、卸载；AUR 审查（确定性检查 + AI 审查 + 综合评分）；状态库溯源；git 增量更新；依赖递归解析；版本语义比较；`adinstall` 本地 deb / npm / 源码（build-source）转换安装。
+- **建设中**：`adinstall` 的 wine 平台尚未落地；`adsearch` 产出「安装目标文档」但网络直链的消费端尚未接通（当前 `adinstall` 只吃本地文件）。
 
-> 因此，本文档中凡涉及 `adinstall` / `adsearch` 的转换安装能力，均为**目标行为，尚未可用的愿景**，请勿据此判断当前可用功能。
+> 因此，本文档中凡涉及 `adinstall` 的 wine 安装、`adsearch` 的网络下载，均为**目标行为、尚未可用的愿景**，请勿据此判断当前可用功能。
 
 ---
 
@@ -101,7 +101,7 @@ bropp 对每个 AUR 包汇总三层信号，打一个**综合信任分**，映�
 |------|------|-----------|
 | `search`   | 关键词 → 确切包名 + 获取途径（确定性搜索 + 相关度排序） | 无 |
 | `install`  | 从指定源安装确切包（确定性，无选型 AI；走 AUR 仍跑审查） | 中 |
-| `adinstall`| 高危命令：下载编译、deb/npm 转换、wine 安装（Windows 应用）*（未落地）* | 高 |
+| `adinstall`| 高危命令：本地 deb / npm / 源码转成 pacman 包并安装（wine 未落地） | 高 |
 | `adsearch` | 搜"Arch 里没有"的软件（npm/GitHub/deb/wine），agent 侦察 + 排序，产出安装目标 | 高 |
 | `update`   | 官方 `pacman -Syu` + AUR 审查更新（只审 diff） | 中 |
 | `remove`   | 卸载包，并清理状态库 | 无 |
@@ -152,14 +152,41 @@ bropp/
 │   ├── paths.py              # XDG 路径 + .BROP* 脚本名常量
 │   ├── net.py                # 代理 + make_client
 │   ├── util.py               # run()：封装 subprocess
-│   ├── commands/             # 子命令编排（search/install/update/remove/inventory/status/config/report）
+│   ├── commands/             # 子命令编排（search/install/update/remove/inventory/status/config/report/adinstall）
 │   ├── sources/              # 渠道适配器（official/flatpak/aur/npm/github）
 │   ├── checks/               # 确定性安全检查（git/metadata/pkgbuild）
+│   ├── build/                # adinstall 流水线（分派器 + convert_deb/convert_npm/build_source；wine 待做）
 │   ├── skills/               # 指令模板（markdown）
-│   ├── review/               # AI 审查层（base + direct）
-│   └── build/                # （未落地）adinstall：构建类型分派 + .BROP* 生成
+│   └── review/               # AI 审查层（base + direct）
 └── tests/
 ```
+
+### 依赖（运行环境）
+
+bropp 依赖 Arch 生态的系统工具（通过 subprocess 调用）。分「必需」和「按需」两类：
+
+**必需**（缺一则核心功能不可用）：
+
+| 依赖 | 用途 |
+|------|------|
+| Python ≥ 3.12 | 运行时（typer / rich / httpx） |
+| `pacman` | 官方/AUR 搜索、安装、更新、移除、状态、盘点 |
+| `sudo` | `pacman -S` / `makepkg -si` 需要权限 |
+| `git` | 拉取 AUR 包仓库（增量更新） |
+| `makepkg` | AUR 构建 + adinstall 的 deb/npm/源码构建 |
+| `tar` | deb/npm/源码解包 |
+| `ar` | convert-deb 解包 `.deb` |
+
+**按需**（用到对应功能才需要）：
+
+| 依赖 | 用途 | 缺失时的行为 |
+|------|------|-------------|
+| `flatpak` | Flatpak 渠道 | Flatpak 渠道静默返回空 |
+| `file` | 检测 AUR 仓库提交的二进制 ELF | 该检查返回空（跳过） |
+| `bash` | 执行 `.BROREMOVE`/`.BROPUPDATE` 脚本 | 脚本无法执行 |
+| `grep` | agent 只读命令白名单 | 该只读命令不可用 |
+| 编译工具链（gcc/make/cmake/meson/go/rust 等） | build-source 编译目标软件 | 按目标软件构建系统而定 |
+| LLM API key | AI 审查 / agent 侦察 / build-source 生成脚本 | 降级为「未审查」/ 报错提示配置 |
 
 ### 数据落盘位置（XDG 规范）
 

@@ -20,6 +20,24 @@ def test_pkgbuild_clean():
     assert analyze_pkgbuild("pkgname=foo\npkgver=1.0\n") == []
 
 
+def test_pkgbuild_rm_rf_normal_cleanup_not_flagged():
+    # 正常清理（rm -rf pkgdir）不应告警
+    findings = analyze_pkgbuild('rm -rf "${pkgdir}"\n')
+    assert not any("rm -rf" in f["message"] for f in findings)
+
+
+def test_pkgbuild_rm_rf_dangerous_target():
+    assert any("rm -rf" in f["message"] for f in analyze_pkgbuild("rm -rf /"))
+    assert any("rm -rf" in f["message"] for f in analyze_pkgbuild("rm -rf $HOME"))
+    assert any("rm -rf" in f["message"] for f in analyze_pkgbuild("rm -rf ~"))
+
+
+def test_pkgbuild_systemd_info_not_penalty():
+    # 写 service 文件降为 info，不扣分（medium 才算扣分）
+    findings = analyze_pkgbuild("install -Dm644 foo.service /usr/lib/systemd/system/")
+    assert any(f["severity"] == "info" for f in findings)
+
+
 def test_parse_arrays_basic():
     text = (
         'pkgname=foo\n'
