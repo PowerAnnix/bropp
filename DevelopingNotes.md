@@ -111,12 +111,12 @@
   - `adinstall /path/to/本地文件`：按扩展名判 platform，包名从文件提取（deb 读 control）。
 - **确认闸门做在 adinstall**（adsearch 是只读侦察，无需闸门）：卡在「生成 `.BROPBUILD` 之后、`makepkg` 之前」——展示「将装什么 + 来源 + 依赖映射 + 二进制风险警告」，再 `confirm("确认安装？")`，复用 `install._aur` 的「展示 → 确认 → 执行」模式。
 
-**模糊需求场景（需求 → 选型，2026-08-15 提出，方向 A 待定案）**：
+**模糊需求场景（需求 → 选型，2026-08-15 定案：方向 A）**：
 
 - 场景：用户给的不是确定软件名，而是需求描述（如「入门级修图的轻量软件」）。
 - 关键洞察：这类需求**大概率 Arch 生态现成**（gimp/krita/pinta 都在官方仓库），必须**先查 Arch 生态**，否则会舍近求远、甚至诱导 wine 装 Windows 软件。
 - 处理：adsearch 的 agent 侦察改为三段——① `web_search` 理解需求产出候选（2~4 个）；② 对每候选 `pacman -Ss`/AUR RPC 探测生态，现成的标记「`bropp install` 即可」；③ Arch 没有的候选才走外部途径侦察。产出从「单一 InstallTarget」变为「候选清单」（每个候选带来源建议）。
-- 边界抉择（待定）：方向 A——模糊需求归 `adsearch`，`search` 保持纯确定性；方向 B——给 `search` 加 LLM 语义意图解析，`adsearch` 只管确定软件名的外部侦察。倾向 A（改动小、不碰 search 定位）。
+- 边界定案（方向 A）：模糊需求归 `adsearch`，`search` 保持纯确定性（不做 LLM 语义解析）。理由：改动小、不碰 search 定位、adsearch 的 query 定义本就是「需求或软件名」。
 
 **排序**：`convert-deb` → `convert-npm` → `build-source` → `wine`（最不可控，最后或搁置）。
 
