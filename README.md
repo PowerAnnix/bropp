@@ -1,4 +1,4 @@
-# bropp — Best Replacement Of Paru
+# bropp — Better Replacement Of Paru
 
 > 一个多源统一、带护栏审查的 Arch Linux 辅助包管理工具。
 > 一套命令管理官方仓库 / Flatpak / AUR / 自建包——对新手降门槛，也为 AUR 挂掉的那天留退路。

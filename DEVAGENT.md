@@ -5,7 +5,7 @@
 
 ## 一、项目是什么
 
-**bropp（Best Replacement Of Paru）**——取代 paru / yay 的 Arch Linux 辅助包管理工具。
+**bropp（Better Replacement Of Paru）**——取代 paru / yay 的 Arch Linux 辅助包管理工具。
 
 核心价值（区别于 paru 的壁垒）：
 1. **多源统一**：官方仓库 / Flatpak / AUR 一套命令管理。

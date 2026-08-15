@@ -16,7 +16,7 @@ from .settings import DEFAULT_FLAG_MAP
 
 app = typer.Typer(
     name="bropp",
-    help="Best Replacement Of Paru —— 多源、可审查的 Arch 辅助包管理工具。",
+    help="Better Replacement Of Paru —— 多源、可审查的 Arch 辅助包管理工具。",
     add_completion=False,
     no_args_is_help=True,
 )
