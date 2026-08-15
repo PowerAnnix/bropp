@@ -103,6 +103,14 @@
 - **模糊档**（`asset_url` 空）：动态 CDN / SPA / 需 JS 渲染 → 只给 `upstream` + `platform` 建议，引导用户自行下载得到本地文件后 `adinstall 本地文件`。
 - 判定边界写在 `build_recon_prompt`：不确定就别硬猜 asset_url，给途径即可——「替用户拿直链」易失败，「引导用户拿到本地文件」易成功，两档用 `asset_url` 是否为空区分，`InstallTarget` 不加新字段。
 
+**用户层交互约定（adsearch ↔ adinstall，2026-08-15 定案）**：
+
+- **adsearch 返回**：一份「安装目标文档」落盘 `~/.cache/bropp/targets/<name>.json` + 打印（名称/类型/官网/直链/版本/依赖/更新策略）。这是**情报，不是动作**；末尾提示下一步——有直链 → `adinstall <name>`，无直链 →「去官网下载后 `adinstall /path/to/文件`」。
+- **adinstall 输入**：两种，按参数自动判断（`Path(arg).is_file()` → 本地转换，否则当包名读 target）：
+  - `adinstall <name>`：读 target；有直链下载+装，无直链提示手动下载。
+  - `adinstall /path/to/本地文件`：按扩展名判 platform，包名从文件提取（deb 读 control）。
+- **确认闸门做在 adinstall**（adsearch 是只读侦察，无需闸门）：卡在「生成 `.BROPBUILD` 之后、`makepkg` 之前」——展示「将装什么 + 来源 + 依赖映射 + 二进制风险警告」，再 `confirm("确认安装？")`，复用 `install._aur` 的「展示 → 确认 → 执行」模式。
+
 **排序**：`convert-deb` → `convert-npm` → `build-source` → `wine`（最不可控，最后或搁置）。
 
 **第一步：本地 deb → pacman 格式（不依赖网络侦察的最短闭环）**
