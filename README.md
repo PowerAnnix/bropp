@@ -300,3 +300,9 @@ The following problems must be honestly confronted in design and implementation;
 
 6. **The local state store's trust boundary.**
    The state store records that "a certain version was reviewed at a certain time"; it relies on the local files not being tampered with. Users must protect the integrity of `~/.local/share/bropp/` themselves.
+
+---
+
+## License
+
+[MIT](LICENSE) © 2026 PowerAnnix

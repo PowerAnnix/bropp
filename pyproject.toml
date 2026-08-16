@@ -3,6 +3,7 @@ name = "bropp"
 version = "0.2.0-beta"
 description = "Better Replacement Of Paru — an easy, simple, extensible, multi-source, reviewable Arch helper package manager"
 readme = "README.md"
+license = "MIT"
 requires-python = ">=3.12"
 keywords = ["arch", "aur", "pacman", "flatpak", "package-manager", "security-review"]
 dependencies = [
