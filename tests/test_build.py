@@ -1,11 +1,17 @@
+from pathlib import Path
+
 from bropp import fetch
 from bropp.build import _ensure_local, detect_platform
 from bropp.build.build_source import (
     clean_bropbuild,
     clone_source,
     detect_build_system,
+    git_head_short,
     git_version,
     is_git_url,
+    parse_upstream,
+    render_bropupdate_git,
+    render_bropupdate_tarball,
     split_filename,
 )
 from bropp.build.convert_deb import (
@@ -87,6 +93,7 @@ def test_detect_platform():
     assert detect_platform("foo.tar.gz") is Platform.BUILD_SOURCE
     assert detect_platform("foo.zip") is Platform.BUILD_SOURCE
     assert detect_platform("foo.exe") is Platform.WINE
+    assert detect_platform("foo.AppImage") is Platform.APPIMAGE
     assert detect_platform("foo.txt") is None
 
 
@@ -249,3 +256,118 @@ def test_clone_source_failure(monkeypatch, tmp_path):
     ok, err = clone_source("https://github.com/u/r", tmp_path / "r")
     assert ok is False
     assert "not found" in err
+
+
+def test_git_head_short(monkeypatch, tmp_path):
+    from bropp.util import CmdResult
+
+    monkeypatch.setattr(
+        "bropp.build.build_source.run",
+        lambda cmd, cwd=None, timeout=30: CmdResult(0, "abc1234\n", ""),
+    )
+    assert git_head_short(tmp_path) == "abc1234"
+
+
+def test_git_head_short_empty(monkeypatch, tmp_path):
+    from bropp.util import CmdResult
+
+    monkeypatch.setattr(
+        "bropp.build.build_source.run",
+        lambda cmd, cwd=None, timeout=30: CmdResult(128, "", "not a git repo"),
+    )
+    assert git_head_short(tmp_path) == ""
+
+
+def test_render_bropupdate_git():
+    script = render_bropupdate_git("https://github.com/u/r", "abc1234")
+    assert "REPO_URL=" in script
+    assert "https://github.com/u/r" in script
+    assert "CURRENT=" in script
+    assert "abc1234" in script
+    assert "git ls-remote" in script
+    assert "bropp adinstall" in script
+
+
+def test_parse_upstream_release():
+    url = "https://github.com/jesseduffield/lazygit/releases/download/v0.29/lazygit_0.29_Linux_x86_64.tar.gz"
+    assert parse_upstream(url) == ("jesseduffield/lazygit", "v0.29", "release")
+
+
+def test_parse_upstream_archive():
+    assert parse_upstream("https://github.com/foo/bar/archive/v1.2.3.tar.gz") == (
+        "foo/bar", "v1.2.3", "archive",
+    )
+    assert parse_upstream("https://github.com/foo/bar/archive/refs/tags/v2.0.0.tar.gz") == (
+        "foo/bar", "v2.0.0", "archive",
+    )
+
+
+def test_parse_upstream_non_github():
+    assert parse_upstream("https://update.code.visualstudio.com/1.133.0/linux-deb-x64/stable") is None
+    assert parse_upstream("https://gitlab.com/foo/bar/releases/download/v1.0/x.tar.gz") is None
+    assert parse_upstream("/tmp/local.tar.gz") is None
+
+
+def test_render_bropupdate_tarball():
+    script = render_bropupdate_tarball("owner/repo", "1.2.3", "https://github.com/owner/repo/releases/download/v1.2.3/x.tar.gz")
+    assert "OWNER_REPO=" in script
+    assert "owner/repo" in script
+    assert "CURRENT=" in script
+    assert "1.2.3" in script
+    assert "git ls-remote --tags" in script
+    assert "sort -V" in script
+    assert "bropp adinstall" in script
+
+
+def test_fetch_source_incremental_pull(tmp_path, monkeypatch):
+    from bropp.build.build_source import fetch_source
+    from bropp.util import CmdResult
+
+    # 已存在 .git 目录 → 走 pull 分支
+    dest = tmp_path / "r"
+    (dest / ".git").mkdir(parents=True)
+    calls = []
+
+    def fake_run(cmd, timeout=600, env=None):
+        calls.append(cmd)
+        if "pull" in cmd:
+            return CmdResult(0, "", "")
+        return CmdResult(0, "", "")
+
+    monkeypatch.setattr("bropp.build.build_source.run", fake_run)
+    ok, err = fetch_source("https://github.com/u/r", dest)
+    assert ok is True
+    assert any("pull" in c for c in calls)
+    assert not any("clone" in c for c in calls)  # 没走 clone
+
+
+def test_fetch_source_falls_back_to_clone(tmp_path, monkeypatch):
+    from bropp.build.build_source import fetch_source
+    from bropp.util import CmdResult
+
+    dest = tmp_path / "r"
+    (dest / ".git").mkdir(parents=True)
+    calls = []
+
+    def fake_run(cmd, timeout=600, env=None):
+        calls.append(cmd)
+        if "pull" in cmd:
+            return CmdResult(1, "", "not a fast-forward")
+        if "clone" in cmd:
+            return CmdResult(0, "", "")
+        return CmdResult(0, "", "")
+
+    monkeypatch.setattr("bropp.build.build_source.run", fake_run)
+    ok, _ = fetch_source("https://github.com/u/r", dest)
+    assert ok is True
+    assert any("pull" in c for c in calls)
+    assert any("clone" in c for c in calls)  # pull 失败 → 退回 clone
+
+
+def test_appimage_target_dir():
+    from bropp.build.appimage import _target_dir
+
+    # 默认 ~/.local/bin（展开 ~）
+    assert _target_dir({}) == Path("~/.local/bin").expanduser()
+    # 自定义目录
+    assert _target_dir({"appimage": {"dir": "/opt/apps"}}) == Path("/opt/apps")

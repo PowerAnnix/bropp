@@ -15,6 +15,9 @@ TIER_ADVANCED = "advanced"
 TIER_DANGER = "danger"
 
 # pacman 风格 flag → 子命令 的默认映射（危险项：改坏会导致命令错乱）
+# 原则：pacman/paru 里这么用，bropp 里也必须这么用（语义一致）；bropp 特有
+# 功能的映射以「不破坏原语义」为前提。`-U` 装本地文件（pacman 包透传，其余走
+# adinstall 转换）、`-Scc` 清缓存。
 DEFAULT_FLAG_MAP = {
     "-Syu": "update",
     "-Suy": "update",
@@ -24,6 +27,10 @@ DEFAULT_FLAG_MAP = {
     "-R": "remove",
     "-Qm": "inventory",
     "-Qi": "status",
+    "-Q": "status",
+    "-U": "adinstall",
+    "-Sc": "clean",
+    "-Scc": "clean",
 }
 
 # 常用 LLM provider 的 OpenAI 兼容 base_url（`review.base_url` 留空时按 provider 取默认）。
@@ -151,6 +158,13 @@ SETTINGS: list[Setting] = [
         "wine 静默安装超时（秒）",
         TIER_ADVANCED,
     ),
+    Setting(
+        "appimage.dir",
+        "~/.local/bin",
+        "str",
+        "AppImage 安装目录（单文件可执行，默认放 PATH 里的 ~/.local/bin）",
+        TIER_ADVANCED,
+    ),
     # ── agent 侦察（进阶 + 危险）──
     Setting("agent.max_steps", 8, "int", "有界 agent 的最大步数", TIER_ADVANCED),
     Setting("agent.fetch_max_bytes", 500_000, "int", "web_fetch 单次最大读取字节数（防超大页面拖垮内存）", TIER_ADVANCED),
@@ -254,6 +268,7 @@ GROUP_TITLES: dict[str, str] = {
     "score": "AUR 综合评分阈值",
     "build": "构建 / adinstall",
     "wine": "wine（Windows 应用）",
+    "appimage": "AppImage（单文件可执行）",
     "agent": "有界 agent 侦察",
     "cli": "pacman flag 映射（危险）",
 }

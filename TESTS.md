@@ -44,6 +44,7 @@
   - `git clone --depth 1` 浅克隆在真实 GitHub 上（配代理）的耗时/成功率；`git_version` 对无 tag 仓库回退到 commit 短哈希、对 shallow clone 拿不到 tag 的表现。
   - `is_git_url` 误判风险：普通 GitHub release 直链（含 `/releases/download/`）不应被误判为 git；真实 `adsearch` 产出的 `asset_url` 是否会被错误路由到 git 分支。
   - `build.git_depth` 配置对 `git clone` 深度的实际生效；需要完整历史（git describe 拿 tag）的场景是否要调大 depth。
+  - `.BROPUPDATE` 生成：git 上游的 built 包安装后应生成 `~/.cache/bropp/<name>/.BROPUPDATE`（`git ls-remote` 对比 commit 短哈希，有新版才 `bropp adinstall <repo>` 重建）；`update` 命令的 `_update_managed` 应能找到并执行它。实机验证「无更新时幂等退出、有更新时触发重建」。
 
 ### 6d. aur-extract（AUR 源污染后的生存策略）
 - 现状：`extract_source_sums`（复用 `parse_arrays` 提取 source/sums）、`check_blocked_source`（毒库黑名单检测）已实现并有单测（`tests/test_aur_extract.py`）；`build/aur_extract.py` 完整流水线（拉 PKGBUILD → 毒库检测 → LLM 翻译 .BROPBUILD → 确认 → makepkg → 记状态库）已落地；`adinstall --from aur <pkg>` 入口已接线。但**未用真实 AUR 包 + LLM + makepkg 验证**。

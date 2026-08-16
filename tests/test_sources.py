@@ -2,6 +2,7 @@ import subprocess
 
 from bropp.sources.aur import fetch_repo, parse_aur_info, parse_aur_search, parse_qm
 from bropp.sources.flatpak import parse_flatpak_search
+from bropp.sources.github import latest_tag, parse_tags
 from bropp.sources.official import parse_pacman_q, parse_pacman_search
 from bropp.util import CmdResult
 
@@ -171,3 +172,39 @@ def test_fetch_repo_falls_back_to_clone_on_pull_failure(tmp_path, monkeypatch):
     assert ok
     assert any("pull" in c for c in calls)
     assert any("clone" in c for c in calls)
+
+
+# --- github release 最新版探测 ---
+
+
+def test_parse_tags_strips_prefixes_and_pointers():
+    out = (
+        "abc\trefs/tags/v1.2.3\n"
+        "def\trefs/tags/v1.2.3^{}\n"      # 注解 tag 指针，跳过
+        "ghi\trefs/tags/v2.0.0\n"
+        "jkl\trefs/tags/0.9\n"            # 无 v 前缀
+        "mno\trefs/heads/main\n"          # 非 tag，跳过
+    )
+    assert parse_tags(out) == ["1.2.3", "2.0.0", "0.9"]
+
+
+def test_parse_tags_empty():
+    assert parse_tags("") == []
+
+
+def test_latest_tag_uses_vercmp(monkeypatch):
+    import bropp.sources.github as gh
+
+    def fake_run(cmd, timeout=60, env=None):
+        return CmdResult(0, "a\trefs/tags/v1.2.3\nb\trefs/tags/v1.10.0\nc\trefs/tags/v1.9.0\n", "")
+
+    monkeypatch.setattr(gh, "run", fake_run)
+    # 语义比较：1.10.0 > 1.9.0 > 1.2.3
+    assert latest_tag("owner/repo") == "1.10.0"
+
+
+def test_latest_tag_none_on_failure(monkeypatch):
+    import bropp.sources.github as gh
+
+    monkeypatch.setattr(gh, "run", lambda *a, **k: CmdResult(128, "", "error"))
+    assert latest_tag("owner/repo") is None

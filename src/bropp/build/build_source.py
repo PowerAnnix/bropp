@@ -23,7 +23,7 @@ from ..execute import confirm, run_live
 from ..llm import llm_from_config
 from ..models import PackageRecord, Source
 from ..net import subprocess_env
-from ..paths import BROPBUILD, cache_home
+from ..paths import BROPBUILD, BROPUPDATE, cache_home
 from ..render import detail, error, phase, warn
 from ..skills import load as load_skill
 from ..state import StateStore
@@ -112,13 +112,68 @@ def is_git_url(s: str) -> bool:
     return False
 
 
-def clone_source(url: str, dest: Path, *, depth: int = 1) -> tuple[bool, str]:
-    """浅克隆 git 仓库到 dest；返回 (成功?, 错误信息)。
+def parse_upstream(url: str) -> tuple[str, str, str] | None:
+    """从 GitHub 的 source URL 反推 (owner/repo, 版本号, 类型)；非 GitHub 返回 None。
 
-    走 net.subprocess_env() 注入代理（国内 clone GitHub 需代理）。
-    depth 控制浅克隆深度（默认 1，省时省盘）；失败返回 stderr 供上层提示。
+    这是「tarball 上游更新探测」的核心：AUR 的 -bin 包实验数据显示，绝大多数
+    预编译包走 GitHub release，版本号嵌在 URL 的 tag 段。能从 URL 解析出
+    owner/repo + 版本号，就能用 `git ls-remote --tags` 查最新版（确定性、不烧 LLM）。
+
+    支持三种形态（实验数据归纳）：
+    - release 资产：`github.com/<owner>/<repo>/releases/download/<tag>/<asset>`
+      → ("<owner>/<repo>", "<tag>", "release")
+    - 源码归档：`github.com/<owner>/<repo>/archive/<tag>.tar.gz`
+      → ("<owner>/<repo>", "<tag>", "archive")
+    - tag 归档：`github.com/<owner>/<repo>/archive/refs/tags/<tag>.tar.gz`
+      → ("<owner>/<repo>", "<tag>", "archive")
+
+    版本号保留原样（含 v 前缀，如 v1.2.3），比较时由调用方统一去 v 前缀。
+    解析失败 / 非 GitHub URL 返回 None（调用方据此跳过自动更新）。
+    """
+    import re
+
+    s = url.strip()
+    # 两种形态分开匹配，便于准确取版本号（archive 的版本在文件名里，带压缩后缀）
+    m_release = re.match(
+        r"https?://github\.com/([^/]+/[^/]+)/releases/download/([^/]+)/",
+        s,
+    )
+    if m_release:
+        return m_release.group(1), m_release.group(2), "release"
+
+    m_archive = re.match(
+        r"https?://github\.com/([^/]+/[^/]+)/archive/(?:refs/tags/)?([^/]+)",
+        s,
+    )
+    if m_archive:
+        version = re.sub(r"\.(tar\.gz|tar\.xz|tar\.bz2|tgz|zip)$", "", m_archive.group(2))
+        return m_archive.group(1), version, "archive"
+
+    return None
+
+
+def fetch_source(url: str, dest: Path, *, depth: int = 1) -> tuple[bool, str]:
+    """拉取 git 仓库到 dest，优先增量 pull，失败退回全量 clone。
+
+    与 clone_source 的区别：dest 已是 git 仓库时走 `git pull --ff-only` 增量
+    （只拉 diff，快、省流量），复用本地缓存；pull 失败（上游 force-push 导致
+    非 fast-forward、仓库损坏）则删除后 `git clone` 兜底。首次（dest 不存在）
+    直接 clone。
+
+    走 net.subprocess_env() 注入代理；depth 控制浅克隆深度（默认 1）。
     """
     dest.parent.mkdir(parents=True, exist_ok=True)
+    # 已有仓库 → 增量 pull
+    if dest.exists() and (dest / ".git").exists():
+        pull = run(
+            ["git", "-C", str(dest), "pull", "--ff-only"],
+            timeout=600,
+            env=subprocess_env(),
+        )
+        if pull.ok:
+            return True, ""
+        # pull 失败（force-push / 损坏）→ 删除后走 clone 兜底
+        shutil.rmtree(dest)
     result = run(
         ["git", "clone", "--depth", str(depth), url, str(dest)],
         timeout=600,
@@ -127,6 +182,11 @@ def clone_source(url: str, dest: Path, *, depth: int = 1) -> tuple[bool, str]:
     if result.ok:
         return True, ""
     return False, (result.stderr or result.stdout or "未知错误").strip()
+
+
+def clone_source(url: str, dest: Path, *, depth: int = 1) -> tuple[bool, str]:
+    """浅克隆 git 仓库到 dest（首次安装用；更新请用 fetch_source 走增量 pull）。"""
+    return fetch_source(url, dest, depth=depth)
 
 
 def git_version(src_dir: Path) -> str:
@@ -145,6 +205,79 @@ def git_version(src_dir: Path) -> str:
         if result.ok and out:
             return out
     return "1.0"
+
+
+def git_head_short(src_dir: Path) -> str:
+    """取 git 仓库当前 HEAD 的短哈希（7 位），供 .BROPUPDATE 做「是否有新版」对比。
+
+    与 git_version 不同：这里固定用 commit 短哈希（而非 tag），因为 .BROPUPDATE
+    里用 `git ls-remote HEAD` 拿到的也是 commit 哈希，两者才能直接比较。
+    取不到（非 git 目录 / 无提交）返回空串。
+    """
+    result = run(["git", "rev-parse", "--short", "HEAD"], cwd=str(src_dir), timeout=30)
+    if result.ok:
+        return result.stdout.strip()
+    return ""
+
+
+def render_bropupdate_git(repo_url: str, current_head: str) -> str:
+    """生成 git 上游包的 .BROPUPDATE 脚本内容（幂等，纯函数便于测试）。
+
+    脚本逻辑：`git ls-remote` 探测上游最新 commit 短哈希 → 与安装时的
+    current_head 对比 → 无更新则直接退出（幂等）；有更新则委托 bropp
+    重新走 build-source（`bropp adinstall <repo_url>`，会重新 clone + 构建）。
+    """
+    return (
+        "#!/bin/bash\n"
+        "# bropp 生成的 git 上游更新脚本（幂等）：有新版才重建\n"
+        f'REPO_URL="{repo_url}"\n'
+        f'CURRENT="{current_head}"\n'
+        'LATEST=$(git ls-remote "$REPO_URL" HEAD 2>/dev/null | cut -c1-12)\n'
+        'if [ -z "$LATEST" ]; then\n'
+        '    echo "无法探测上游最新版本，跳过"\n'
+        '    exit 0\n'
+        'fi\n'
+        'if [ "$LATEST" = "$CURRENT" ]; then\n'
+        '    echo "已是最新（$CURRENT）"\n'
+        '    exit 0\n'
+        'fi\n'
+        'echo "发现新版本：$CURRENT → $LATEST，重新构建"\n'
+        'exec bropp adinstall "$REPO_URL"\n'
+    )
+
+
+def render_bropupdate_tarball(owner_repo: str, current_version: str, source_url: str) -> str:
+    """生成 GitHub release tarball 包的 .BROPUPDATE 脚本内容（幂等，纯函数便于测试）。
+
+    脚本逻辑：`git ls-remote --tags` 拿上游所有 tag → 去 v 前缀 + 版本排序
+    （bash `sort -V`）取最新 → 与安装时的 current_version 对比 → 无更新则
+    幂等退出；有更新则 `bropp adinstall <source_url>` 重新下载构建。
+
+    版本排序用 bash `sort -V`（对 vX.Y.Z 主流版本号足够；极端版本号可能有偏差，
+    属「必要」程度的简化，与 vercmp 的定位一致）。
+    """
+    return (
+        "#!/bin/bash\n"
+        "# bropp 生成的 GitHub tarball 更新脚本（幂等）：有新版才重建\n"
+        f'OWNER_REPO="{owner_repo}"\n'
+        f'CURRENT="{current_version}"\n'
+        f'SOURCE_URL="{source_url}"\n'
+        'LATEST=$(git ls-remote --tags "https://github.com/$OWNER_REPO" 2>/dev/null \\\n'
+        "    | sed 's#.*refs/tags/##; s/\\^{}//' \\\n"
+        "    | sed 's/^v//' \\\n"
+        "    | grep -E '^[0-9]' \\\n"
+        '    | sort -V | tail -1)\n'
+        'if [ -z "$LATEST" ]; then\n'
+        '    echo "无法探测上游最新版本，跳过"\n'
+        '    exit 0\n'
+        'fi\n'
+        'if [ "$LATEST" = "$CURRENT" ]; then\n'
+        '    echo "已是最新（$CURRENT）"\n'
+        '    exit 0\n'
+        'fi\n'
+        'echo "发现新版本：$CURRENT → $LATEST，重新构建"\n'
+        'exec bropp adinstall "$SOURCE_URL"\n'
+    )
 
 
 def _extract_source(asset: str, dest: Path) -> Path | None:
@@ -233,9 +366,9 @@ def _acquire_source(target, cfg: dict):
     if is_git_url(raw):
         git_depth = int((cfg.get("build") or {}).get("git_depth", 1))
         clone_dir = workdir / name
-        ok, err = clone_source(raw, clone_dir, depth=git_depth)
+        ok, err = fetch_source(raw, clone_dir, depth=git_depth)
         if not ok:
-            error(f"git clone 失败：{err[:300]}")
+            error(f"git 拉取失败：{err[:300]}")
             return None
         build_sys = detect_build_system(clone_dir)
         listing = list_source(clone_dir)
@@ -328,3 +461,28 @@ def run_pipeline(target) -> None:
     )
     phase(f"已安装 {name}")
     detail("已写入状态库")
+
+    # 6. git 上游：生成 .BROPUPDATE（幂等更新脚本，供 update 命令执行）
+    raw = target.asset_url or ""
+    if is_git_url(raw):
+        clone_dir = workdir / name
+        head = git_head_short(clone_dir)
+        if head:
+            (workdir / BROPUPDATE).write_text(
+                render_bropupdate_git(raw, head), encoding="utf-8"
+            )
+            detail(f"已生成更新脚本：{workdir / BROPUPDATE}")
+        else:
+            warn("无法取 git HEAD，跳过生成 .BROPUPDATE")
+
+    # 7. GitHub release tarball：能解析出 owner/repo 则生成 .BROPUPDATE
+    #    （原始下载地址存在 target.source_url，由 _ensure_local 下载前保留）
+    if source_mode == "tarball":
+        src_url = target.source_url or raw
+        parsed = parse_upstream(src_url)
+        if parsed:
+            owner_repo, ver, _kind = parsed
+            (workdir / BROPUPDATE).write_text(
+                render_bropupdate_tarball(owner_repo, ver, src_url), encoding="utf-8"
+            )
+            detail(f"已生成更新脚本：{workdir / BROPUPDATE}")

@@ -46,10 +46,15 @@ def install(
     pkg: str = typer.Argument(..., help="要安装的包名"),
     source: str = typer.Option(None, "--source", help="显式指定渠道：official/flatpak/aur"),
     dry_run: bool = typer.Option(False, "--dry-run", help="只审查出报告，不实际安装"),
+    noconfirm: bool = typer.Option(False, "--noconfirm", help="跳过确认闸门"),
 ) -> None:
     """从指定源安装确切包（官方仓库 / Flatpak / AUR）。"""
     from .commands import install as install_cmd
 
+    if noconfirm:
+        from .execute import set_noconfirm
+
+        set_noconfirm(True)
     install_cmd.run(pkg, source=source, dry_run=dry_run)
 
 
@@ -63,24 +68,36 @@ def adsearch(query: str = typer.Argument(..., help="需求或软件名")) -> Non
 
 @app.command()
 def adinstall(
-    pkg: str = typer.Argument(..., help="本地文件路径（如 xxx.deb）、目录、AUR 包名、或 adsearch 产出的包名"),
+    pkg: str = typer.Argument(..., help="本地文件路径（pacman 包 / deb / exe / 源码）、目录、AUR 包名、或 adsearch 产出的包名"),
     source: str = typer.Option(
-        "target",
+        "local",
         "--from",
-        help="来源：target=读 adsearch 文档（默认）/ local=本地文件或目录（含 .exe/.msi 走 wine）/ aur=AUR 提取自己构建",
+        help="来源：local=本地文件或目录（默认，pacman 包透传 -U，其余走转换）/ target=读 adsearch 文档 / aur=AUR 提取自己构建",
     ),
+    noconfirm: bool = typer.Option(False, "--noconfirm", help="跳过确认闸门"),
 ) -> None:
-    """高危命令：把非 Arch 生态的软件包（deb/npm/源码/wine 的 .exe）转成 pacman 包并安装；或从 AUR 提取上游源码自己构建。"""
+    """装本地文件（-U）：pacman 包透传 pacman -U，deb/npm/源码/wine 转成 pacman 包安装；或从 AUR 提取上游源码自己构建。"""
     from .commands import adinstall as adinstall_cmd
 
+    if noconfirm:
+        from .execute import set_noconfirm
+
+        set_noconfirm(True)
     adinstall_cmd.run(pkg, source=source)
 
 
 @app.command()
-def update(dry_run: bool = typer.Option(False, "--dry-run", help="只检查不安装")) -> None:
-    """官方 pacman -Syu + AUR 审查更新（只审有变化的包）。"""
+def update(
+    dry_run: bool = typer.Option(False, "--dry-run", help="只检查不安装"),
+    noconfirm: bool = typer.Option(False, "--noconfirm", help="跳过确认闸门"),
+) -> None:
+    """官方 pacman -Syu + Flatpak + AUR 审查更新（只审有变化的包）。"""
     from .commands import update as update_cmd
 
+    if noconfirm:
+        from .execute import set_noconfirm
+
+        set_noconfirm(True)
     update_cmd.run(dry_run=dry_run)
 
 
@@ -88,11 +105,31 @@ def update(dry_run: bool = typer.Option(False, "--dry-run", help="只检查不�
 def remove(
     pkg: str = typer.Argument(..., help="要卸载的包名"),
     dry_run: bool = typer.Option(False, "--dry-run", help="只展示不卸载"),
+    noconfirm: bool = typer.Option(False, "--noconfirm", help="跳过确认闸门"),
 ) -> None:
     """卸载包，并清理状态库。"""
     from .commands import remove as remove_cmd
 
+    if noconfirm:
+        from .execute import set_noconfirm
+
+        set_noconfirm(True)
     remove_cmd.run(pkg, dry_run=dry_run)
+
+
+@app.command()
+def clean(
+    all_cache: bool = typer.Option(False, "--all", help="连有状态缓存（wine prefix / AUR 包目录 / targets）一起删"),
+    noconfirm: bool = typer.Option(False, "--noconfirm", help="跳过确认闸门"),
+) -> None:
+    """清理缓存（-Scc）：pacman 包缓存 + bropp 下载缓存；--all 连有状态缓存一起删。"""
+    from .commands import clean as clean_cmd
+
+    if noconfirm:
+        from .execute import set_noconfirm
+
+        set_noconfirm(True)
+    clean_cmd.run(all_cache=all_cache)
 
 
 @app.command()
@@ -134,7 +171,11 @@ def main() -> None:
     # 把 pacman 风格 flag 翻译成对应子命令（映射可由 cli.flag_map 配置）
     flag_map = _load_flag_map()
     if len(sys.argv) > 1 and sys.argv[1] in flag_map:
-        sys.argv[1] = flag_map[sys.argv[1]]
+        orig_flag = sys.argv[1]
+        sys.argv[1] = flag_map[orig_flag]
+        # `-Scc` 是深度清理（连有状态缓存一起删），等价 clean --all
+        if orig_flag == "-Scc":
+            sys.argv.insert(2, "--all")
     app()
 
 

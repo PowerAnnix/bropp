@@ -74,3 +74,14 @@ def test_adinstall_from_aur_dispatches(monkeypatch):
     assert t.name == "foo-pkg"
     assert t.platform is Platform.AUR_EXTRACT
 
+
+def test_is_pacman_pkg():
+    from bropp.commands.adinstall import _is_pacman_pkg
+    from pathlib import Path
+
+    assert _is_pacman_pkg(Path("foo-1.0-1-x86_64.pkg.tar.zst"))
+    assert _is_pacman_pkg(Path("bar-2.0-1-any.pkg.tar.xz"))
+    assert not _is_pacman_pkg(Path("foo.deb"))
+    assert not _is_pacman_pkg(Path("foo.tar.gz"))
+    assert not _is_pacman_pkg(Path("not-a-file"))
+

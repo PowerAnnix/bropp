@@ -177,6 +177,48 @@ src/bropp/
 - **千帆合法 API 替换百度 tn=json**：新增 `search_engines/baidu_qianfan.py`（千帆智能搜索 API，`search.baidu_api_key_env` 配 api-key，留空不启用）；百度 tn=json 方案移到 `external/baidu_tnjson.py`（不进包、不打包、不被 discover）。
 - **测试**：198 → 200（`test_websearch.py` 改 parse_qianfan + 新增无 api-key 返回空测试）。
 
+### 2026-08-16（update 机制确认 + git 包 .BROPUPDATE 落地）
+
+- **update 机制梳理**：官方（pacman -Syu）/ AUR（批量查版→git pull→只审 diff→makepkg）完整；converted/built/wine 走 `.BROPUPDATE`、flatpak 未实现。
+- **决策（用户定）**：`.BROPUPDATE` 只做「有确定更新途径」的包——即 **git 上游的 built 包**；converted / wine 不自动更新（99% 用户提供安装包，走手动 `adinstall 新文件` 覆盖更新，Windows 应用多有自主更新）；tarball 上游的 agent 探测留后。
+- **落地**：`build_source.py` 新增 `git_head_short`（commit 短哈希）+ `render_bropupdate_git`（生成幂等 .BROPUPDATE 脚本：`git ls-remote` 对比 commit，有新版才 `bropp adinstall <repo>` 重建）；git 来源安装后生成 `.BROPUPDATE`；`update.py` 的 `_update_managed` 注释更新为真实现状。
+- **测试**：200 → 203（`test_build.py` 新增 git_head_short 正反例 + render_bropupdate_git 3 项）。
+
+### 2026-08-16（tarball 上游更新探测 + git pull 优化）
+
+- **tarball 更新策略（基于 AUR -bin 包实验数据）**：AUR 的 -bin 包 source 绝大多数是「GitHub release，版本号嵌在 URL 的 tag 段（`v${pkgver}`）」，更新 = 查最新 tag → 替换 pkgver。
+- **落地**：① `parse_upstream(url)` 纯函数（从 GitHub URL 反推 owner/repo + 版本 + 类型，支持 release/archive 两种形态，非 GitHub 返回 None）；② `sources/github.py` 加 `parse_tags`（解析 ls-remote 输出）+ `latest_tag`/`latest_release`（用 `git ls-remote --tags` 不限流 + vercmp 语义比较找最新版）；③ `InstallTarget` 加 `source_url` 字段（`_ensure_local` 下载前保留原始 URL）；④ tarball 来源 built 包若 source 可解析出 GitHub owner/repo，生成 `.BROPUPDATE`（bash `sort -V` 版本排序 + `bropp adinstall` 重建）。
+- **git pull 优化**：`clone_source` → `fetch_source`（已有仓库走 `git pull --ff-only` 增量，force-push/损坏退回 clone），消除「更新时全量重 clone」的代价；`_acquire_source` 改用它。
+- **测试**：203 → 213（`test_build.py` 补 parse_upstream/render_bropupdate_tarball/fetch_source 增量与兜底；`test_sources.py` 补 parse_tags/latest_tag）。
+
+### 2026-08-16（第四次深呼吸，0.1.17 发布前）
+
+- **死代码标注**：`sources/github.py` 的 `latest_tag`/`latest_release` 当前未被调用（`.BROPUPDATE` 脚本用 bash `sort -V` 自行判断），属「版本判断 Python 化」的预留实现 → 补注释说明定位，避免误判为死代码。
+- **别名保留**：`clone_source` 保留为 `fetch_source` 别名（首次安装语义），测试仍引用，可接受。
+- 其余 checklist 项（简化/测试覆盖/文档偏差）无新问题。
+
+### 2026-08-16（AUR 安装体验对齐 paru）
+
+- **查看 PKGBUILD 确认项**：`execute.maybe_view_pkgbuild()` 安装/更新前询问「是否查看 PKGBUILD 原文」，用 `$PAGER`（回退 less/直接打印）展示，对齐 paru「安装前必须看 PKGBUILD」的安全行为。
+- **makepkg 三段拆分**：`makepkg -si` → `makepkg -s`（装依赖，sudo）→ `makepkg -f`（构建，fakeroot 无 root）→ `pacman -U`（安装，sudo）；构建阶段彻底无 root 弹窗。update 批量场景改为「逐个构建 + 统一 `pacman -U --needed` 批量安装」。
+- **测试**：213 → 215（`test_update.py` 补 `_find_pkgfile` 2 项）。
+
+### 2026-08-16（缓存清理 + flag 映射补齐）
+
+- **`-Scc` → clean 命令**：分层清理——默认清 pacman 包缓存（透传 `pacman -Scc`）+ `downloads/`（无状态）；`--all` 连有状态缓存（wine prefix / AUR 包目录 / targets）一起删（强警告 + 确认）。
+- **`-U` → adinstall**：装本地文件统一入口——`.pkg.tar.zst/.xz` 透传 `pacman -U`（对齐 pacman 语义），其余（deb/npm/源码/wine）走转换；adinstall 默认来源改为 `local`。
+- **`--noconfirm` flag**：install/update/remove/adinstall/clean 均支持，通过 `execute.set_noconfirm()` 全局开关实现（不污染各命令函数签名）。
+- **flag 映射原则定案**：pacman/paru 已有 flag 必须语义一致可用；bropp 特有功能的映射以不破坏原语义为前提；双杠 flag 与变量同等重要，覆盖所有场景。
+- **测试**：215 → 216（`test_aur_extract.py` 补 `_is_pacman_pkg`）。
+
+### 2026-08-16（flag 映射扩展 + AppImage + git 仓库）
+
+- **flag 映射扩展**：`-Q` → status、`-Sc` → clean（温和）、`-Scc` → clean --all（深度，main 里对 -Scc 注入 --all 参数）。
+- **AppImage 支持**：新增 `Source.APPIMAGE`/`Platform.APPIMAGE` + `build/appimage.py`（拷到 `appimage.dir` 默认 ~/.local/bin + chmod +x + 记状态库，含同名冲突检测）；配置 `appimage.dir`。
+- **adinstall 支持 git 仓库**：`adinstall https://github.com/xxx` 走 `is_git_url` 判断 → build-source（clone + 编译）。
+- **冲突检测**：AppImage 安装前检测目标文件/状态库同名，冲突则报错（不静默覆盖）。
+- **测试**：216 → 217（`test_build.py` 补 detect_platform 的 .appimage + appimage._target_dir）。
+
 ### 2026-08-15（配置结构重排）
 
 - **目标**：让 `config --dump` 按「常用 → 进阶 → 危险」分区，帮用户快速定位要改的项。
@@ -204,11 +246,11 @@ src/bropp/
 - **工程坑（已规避）**：wine 中文输出 GBK 需 `errors="replace"`；fixme 日志刷爆 pipe 需丢 stderr；wineboot 首次弹 mono/gecko 提示。
 - **测试**：188 → 198（新增 `test_wine.py` 10 项：PE 依赖、打包器识别、静默参数、依赖分类、兼容性预判）。
 
-## 测试结果（当前 200 个，全绿）
+## 测试结果（当前 217 个，全绿）
 
 | 文件 | 数量 | 覆盖内容 |
 |------|------|----------|
-| `tests/test_sources.py` | 10 | `parse_qm`/`parse_pacman_search`/`parse_flatpak_search`/`parse_aur_search`/`parse_aur_info`/`fetch_repo` |
+| `tests/test_sources.py` | 14 | `parse_qm`/`parse_pacman_search`/`parse_flatpak_search`/`parse_aur_search`/`parse_aur_info`/`fetch_repo`/`parse_tags`/`latest_tag` |
 | `tests/test_review.py` | 10 | `extract_json`/`parse_verdict`、`LLM.complete`（MockTransport）、`llm_from_config`、`DirectReviewer` |
 | `tests/test_net.py` | 2 | 代理 URL/子进程环境变量 |
 | `tests/test_decide.py` | 6 | `parse_source`、渠道决策（显式/优先级/未命中） |
@@ -220,12 +262,12 @@ src/bropp/
 | `tests/test_agent.py` | 19 | agent 循环/工具协议解析/白名单/步数上限/中止/ask_user 预留/SSRF URL 校验 |
 | `tests/test_websearch.py` | 8 | 千帆解析/必应 RSS 解析/URL 去重/官方度加权/插件发现/无 api-key 返回空 |
 | `tests/test_adsearch.py` | 7 | npm/GitHub 解析、模式库匹配、点分提取、InstallTarget、recon prompt |
-| `tests/test_update.py` | 6 | `find_outdated`（vercmp 语义）、`_hash` |
+| `tests/test_update.py` | 8 | `find_outdated`（vercmp 语义）、`_hash`、`_find_pkgfile`（zst/xz） |
 | `tests/test_version.py` | 7 | Arch 版本比较（epoch/pkgver/pkgrel/prerelease） |
 | `tests/test_deps.py` | 6 | 依赖拓扑排序（传递/环降级/外部依赖忽略） |
-| `tests/test_build.py` | 23 | deb control/依赖字段解析、内置映射、版本拆分、`.BROPBUILD` 渲染、platform 检测、npm package.json/包名/版本/渲染、build-source 文件名拆分/构建系统检测/脚本清理、`_ensure_local`（透传/下载/失败短路）、git 上游（is_git_url 正反例/git_version 回退/clone_source 参数与失败） |
+| `tests/test_build.py` | 33 | deb control/依赖字段解析、内置映射、版本拆分、`.BROPBUILD` 渲染、platform 检测、npm package.json/包名/版本/渲染、build-source 文件名拆分/构建系统检测/脚本清理、`_ensure_local`（透传/下载/失败短路）、git 上游（is_git_url 正反例/git_version 回退/clone_source 参数与失败/git_head_short/`.BROPUPDATE` 生成/parse_upstream/fetch_source 增量与兜底）、appimage（detect_platform/.target_dir） |
 | `tests/test_fetch.py` | 12 | 统一下载（下载/命名 dest/超限删文件/SSRF 拦截/越界/404/代理调用） |
-| `tests/test_aur_extract.py` | 8 | source/sums 提取、毒库命中/未命中/空清单/大小写、`--from aur` 分派 |
+| `tests/test_aur_extract.py` | 9 | source/sums 提取、毒库命中/未命中/空清单/大小写、`--from aur` 分派、`_is_pacman_pkg` |
 | `tests/test_wine.py` | 10 | PE 依赖、打包器识别、静默参数、依赖分类、兼容性预判 |
 | `tests/test_skills.py` | 1 | skills 4 个指令模板均可加载 |
 

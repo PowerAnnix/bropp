@@ -2,6 +2,33 @@
 
 本项目遵循[语义化版本](https://semver.org/lang/zh-CN/)：`0.1.x` 为开发测试阶段，`0.2.0` 起转为正式版。
 
+## [0.1.18] - 2026-08-16
+
+### 变更
+
+- 最后一个开发测试版：清理 wine 测试残留、确认 `.gitignore`、跑通全量测试 + 构建，为正式发布（0.2.0）做准备
+
+## [0.1.17] - 2026-08-16
+
+### 新增
+
+- **tarball 上游更新探测**：`parse_upstream` 从 GitHub source URL 反推 owner/repo + 版本（release/archive 两种形态）；`sources/github.py` 加 `parse_tags`/`latest_tag`/`latest_release`（`git ls-remote --tags` 不限流 + vercmp 语义比较）；`InstallTarget` 加 `source_url` 字段（下载前保留原始 URL）
+- **GitHub release tarball 自动更新**：tarball 来源 built 包若 source 可解析出 GitHub owner/repo，安装后生成 `.BROPUPDATE`（bash `sort -V` 查最新 tag，有新版才重建）
+
+### 变更
+
+- **git pull 增量优化**：`clone_source` → `fetch_source`（已有仓库走 `git pull --ff-only` 增量，force-push/损坏退回 clone），消除更新时全量重 clone
+- **AUR 安装体验对齐 paru**：① 安装前询问「是否查看 PKGBUILD 原文」（$PAGER 展示）；② `makepkg -si` 拆三段——`makepkg -s`（装依赖，sudo）→ `makepkg -f`（构建，fakeroot 无 root）→ `pacman -U`（安装，sudo），构建阶段彻底无 root 弹窗；update 批量场景改为「逐个构建 + 统一 `pacman -U` 安装」
+- **Flatpak 更新**：`update` 补 Flatpak 更新（`flatpak update`）；顺带修「无 AUR 包时提前 return 导致 flatpak/.BROPUPDATE 被跳过」的 bug，`update` 各段独立互不中断
+- **缓存清理 + flag 映射**：新增 `clean` 命令（`-Scc` 映射，默认清 pacman 缓存 + downloads/，`--all` 连有状态缓存一起删）；`-U` 映射到 adinstall（装本地文件，pacman 包透传 `pacman -U`，其余走转换）；adinstall 默认来源改为 `local`；新增 `--noconfirm` flag（install/update/remove/adinstall/clean）
+- **flag 映射扩展**：`-Q` → status、`-Sc` → clean（温和）、`-Scc` → clean --all（深度）
+- **AppImage 支持**：新增 `appimage` Source/Platform，`build/appimage.py`（拷到 `appimage.dir` 默认 ~/.local/bin + chmod +x + 记状态库，含同名冲突检测）
+- **adinstall 支持 git 仓库**：`adinstall https://github.com/xxx` 直接走 build-source（clone + 编译）
+
+### 测试
+
+- 217 个全绿（新增 parse_upstream / parse_tags / latest_tag / render_bropupdate_tarball / fetch_source 增量与兜底 / _find_pkgfile / _is_pacman_pkg / appimage 相关）
+
 ## [0.1.16] - 2026-08-16
 
 ### 新增
@@ -9,6 +36,9 @@
 - **adinstall 全平台落地**：convert-deb / convert-npm / build-source（含 git 上游浅克隆）/ aur-extract（AUR 提取）/ wine（Windows 应用经 wine），`adinstall --from {target/local/aur}` 统一来源
 - **下载闭环**：`fetch.download_to_cache` 统一下载（SSRF 公网校验 + 大小上限 + 代理），打通 `adsearch → adinstall` 网络直链
 - **AUR 提取**：`adinstall --from aur <pkg>` 从 PKGBUILD 提取官方上游 source 自己构建，脱离被污染的 AUR 仓库；`sources.blocked_sources` 毒库黑名单
+- **git 上游 built 包自动更新**：git 来源的 built 包安装后生成 `.BROPUPDATE`（`git ls-remote` 对比 commit 短哈希，有新版才重建）；converted/wine 不自动更新（手动 `adinstall` 新安装包覆盖）
+- **GitHub release tarball 自动更新**：`parse_upstream` 从 source URL 反推 owner/repo + 版本，GitHub release 的 tarball 包安装后生成 `.BROPUPDATE`（`git ls-remote --tags` + `sort -V` 查最新 tag，有新版才重建）
+- **git pull 增量优化**：`fetch_source` 对已有仓库走 `git pull --ff-only` 增量（force-push/损坏退回 clone），消除更新时全量重 clone
 - **wine 平台**：`build/wine.py`（PE 依赖探测 / 打包器识别 / 兼容性预判 / 隔离 prefix / DPI 管理）；`wine.dpi_scale`/`wine.arch`/`wine.timeout` 配置；实机验证网易云成功、豆包失败（沉淀兼容性预判信号）
 
 ### 变更
@@ -26,7 +56,7 @@
 
 ### 测试
 
-- 158 → 200（新增 `test_fetch.py` / `test_aur_extract.py` / `test_wine.py`；`test_websearch.py` 补插件发现与千帆解析）
+- 158 → 213（新增 `test_fetch.py` / `test_aur_extract.py` / `test_wine.py`；`test_websearch.py` 补插件发现与千帆解析；`test_build.py` 补 git/tarball `.BROPUPDATE` + parse_upstream + fetch_source；`test_sources.py` 补 parse_tags/latest_tag）
 
 ## [0.1.15] - 2026-08-15
 

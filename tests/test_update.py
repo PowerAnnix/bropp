@@ -1,3 +1,4 @@
+from bropp.commands.install import _find_pkgfile
 from bropp.commands.update import find_outdated, _hash
 from bropp.models import PackageRecord, Source
 
@@ -43,3 +44,18 @@ def test_find_outdated_not_newer():
 def test_hash_stable():
     assert _hash("pkgname=foo\n") == _hash("pkgname=foo\n")
     assert _hash("pkgname=foo\n") != _hash("pkgname=bar\n")
+
+
+def test_find_pkgfile(tmp_path):
+    # 无产物 → None
+    assert _find_pkgfile(tmp_path) is None
+    # 有 .pkg.tar.zst 产物 → 找到
+    pkg = tmp_path / "foo-1.0-1-x86_64.pkg.tar.zst"
+    pkg.write_text("")
+    assert _find_pkgfile(tmp_path) == pkg
+
+
+def test_find_pkgfile_xz(tmp_path):
+    pkg = tmp_path / "bar-2.0-1-any.pkg.tar.xz"
+    pkg.write_text("")
+    assert _find_pkgfile(tmp_path) == pkg

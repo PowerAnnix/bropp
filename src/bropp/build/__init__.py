@@ -28,6 +28,8 @@ def detect_platform(path: str) -> Platform | None:
         return Platform.BUILD_SOURCE
     if name.endswith((".exe", ".msi")):
         return Platform.WINE
+    if name.endswith(".appimage"):
+        return Platform.APPIMAGE
     return None
 
 
@@ -58,6 +60,8 @@ def _ensure_local(target: InstallTarget) -> InstallTarget | None:
     except fetch.DownloadError as e:
         error(f"下载失败：{e}")
         return None
+    # 保留原始下载地址（供 tarball 上游更新探测 .BROPUPDATE 用），asset_url 改为本地路径
+    target.source_url = target.asset_url
     target.asset_url = str(local)
     return target
 
@@ -91,5 +95,9 @@ def dispatch(target: InstallTarget) -> None:
         from . import wine
 
         wine.run_pipeline(target)
+    elif target.platform is Platform.APPIMAGE:
+        from . import appimage
+
+        appimage.run_pipeline(target)
     else:
         error(f"暂不支持 platform：{target.platform.value}")

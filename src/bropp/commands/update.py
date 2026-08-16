@@ -16,14 +16,14 @@ from ..checks import run_all as run_checks
 from ..checks.pkgbuild import diff_source_sums, parse_arrays, parse_depends
 from ..config import load
 from ..deps import build_order
-from ..execute import confirm, run_live
+from ..execute import confirm, maybe_view_pkgbuild, run_live
 from ..models import Source, review_entry
 from ..net import subprocess_env
 from ..paths import BROPUPDATE, cache_home
 from ..render import detail, error, phase, render_update_summary, warn
 from ..review.direct import DirectReviewer
 from ..score import compute_score_from_config
-from ..sources import aur
+from ..sources import aur, flatpak
 from ..state import StateStore
 from ..version import vercmp
 
@@ -49,6 +49,10 @@ def find_outdated(records: list, infos: dict) -> list[tuple]:
 
 
 def run(dry_run: bool = False) -> None:
+    """update 命令：官方 pacman -Syu → Flatpak update → AUR 审查更新 → 自建包 .BROPUPDATE。
+
+    各段独立、互不中断（某段为空/失败不影响后续段）。
+    """
     cfg = load()
     store = StateStore()
 
@@ -59,7 +63,23 @@ def run(dry_run: bool = False) -> None:
     else:
         run_live(["sudo", "pacman", "-Syu"])
 
-    # 2. AUR 更新
+    # 2. Flatpak 更新（flatpak 自带确认；无 flatpak 或未装应用则跳过）
+    if flatpak.installed() and flatpak.installed_apps():
+        phase("Flatpak 更新")
+        if dry_run:
+            detail("将执行：flatpak update")
+        else:
+            run_live(["flatpak", "update"])
+
+    # 3. AUR 更新
+    _update_aur(cfg, store, dry_run)
+
+    # 4. bropp 自建包（converted/built/wine）更新：执行 .BROPUPDATE 脚本
+    _update_managed(store, dry_run)
+
+
+def _update_aur(cfg: dict, store: StateStore, dry_run: bool) -> None:
+    """AUR 包的审查更新：批量查版本 → 只审有变化的 → 构建 + 安装。"""
     phase("检查 AUR 更新")
     aur_records = [r for r in store.list_all() if r.source == Source.AUR]
     if not aur_records:
@@ -129,6 +149,9 @@ def run(dry_run: bool = False) -> None:
     # 按依赖拓扑序构建：被依赖的包先于依赖它的包（A 依赖 B → 先构建 B）
     order = build_order(deps_map)
     by_name = {item["record"].name: item for item in reviewed}
+
+    # 阶段一：逐个构建（装依赖 sudo → makepkg fakeroot 无 root），收集产物
+    built_pkgs: list = []
     for name in order:
         item = by_name.get(name)
         if item is None:
@@ -136,31 +159,55 @@ def run(dry_run: bool = False) -> None:
         r = item["record"]
         repo = cache_home() / r.name
         detail(f"构建 {r.name}")
-        run_live(["makepkg", "-si"], cwd=repo, timeout=build_timeout)
-        r.version = item["info"]["version"]
-        r.source_hash = item["hash"]
+        # PKGBUILD 有变化（需复审）的包，让用户有机会审阅原文
         if item["review"] is not None:
-            r.verdict = item["review"].verdict
-            r.notes = item["review"].summary
-        if item["score"] is not None:
-            r.score = item["score"].score
-            r.suggestion = item["score"].suggestion
-        r.last_reviewed_at = time.strftime("%Y-%m-%d %H:%M:%S")
-        store.upsert(r)
+            maybe_view_pkgbuild(repo / "PKGBUILD")
+        if run_live(["makepkg", "-s"], cwd=repo, timeout=build_timeout) != 0:
+            error(f"{r.name} 装依赖失败，跳过")
+            continue
+        if run_live(["makepkg", "-f"], cwd=repo, timeout=build_timeout) != 0:
+            error(f"{r.name} 构建失败，跳过")
+            continue
+        from ..commands.install import _find_pkgfile
+
+        pkgfile = _find_pkgfile(repo)
+        if pkgfile is None:
+            error(f"{r.name} 未找到构建产物，跳过")
+            continue
+        built_pkgs.append((r, item, pkgfile))
+
+    # 阶段二：统一 pacman -U 安装（sudo 一次），再更新状态库
+    if built_pkgs:
+        if confirm(f"确认安装 {len(built_pkgs)} 个包？"):
+            run_live(
+                ["sudo", "pacman", "-U", "--needed"] + [str(p) for _, _, p in built_pkgs],
+                timeout=build_timeout,
+            )
+        for r, item, _pkg in built_pkgs:
+            r.version = item["info"]["version"]
+            r.source_hash = item["hash"]
+            if item["review"] is not None:
+                r.verdict = item["review"].verdict
+                r.notes = item["review"].summary
+            if item["score"] is not None:
+                r.score = item["score"].score
+                r.suggestion = item["score"].suggestion
+            r.last_reviewed_at = time.strftime("%Y-%m-%d %H:%M:%S")
+            store.upsert(r)
 
     phase("AUR 更新完成")
 
-    # 3. bropp 自建包（converted/built/wine）更新：执行 .BROPUPDATE 脚本（预留）
-    _update_managed(store, dry_run)
-
 
 def _update_managed(store: StateStore, dry_run: bool) -> None:
-    """converted/built/wine 包的更新入口——预留 `.BROPUPDATE` 适配。
+    """converted/built/wine 包的更新入口——执行 `.BROPUPDATE` 脚本。
 
-    这些包不经 pacman / AUR 追踪，没有 git 仓库可 pull，更新依赖 adinstall
+    这些包不经 pacman / AUR 追踪，没有标准 git 仓库可 pull，更新依赖 adinstall
     为每个包生成的 `~/.cache/bropp/<name>/.BROPUPDATE`（与 .BROREMOVE 并列）。
     「是否有新版本」的判断交给脚本自身幂等地处理，bropp 只负责在脚本存在时执行。
-    当前 adinstall 未落地，状态库中不会出现这类记录，此分支不会命中任何包。
+
+    现状：仅 git 上游的 built 包（build-source 从 git 仓库编译）会生成
+    `.BROPUPDATE`（见 build/build_source.py）；converted / wine 包不自动更新
+    （99% 是用户提供的安装包，走手动 `adinstall 新文件` 覆盖更新）。
     """
     managed = [
         r for r in store.list_all()
@@ -172,7 +219,7 @@ def _update_managed(store: StateStore, dry_run: bool) -> None:
     for r in managed:
         script = cache_home() / r.name / BROPUPDATE
         if not script.exists():
-            detail(f"{r.name}：无 {BROPUPDATE} 脚本，跳过")
+            detail(f"{r.name}：无 {BROPUPDATE} 脚本，跳过（converted/wine 包请手动 `adinstall` 新安装包覆盖更新）")
             continue
         detail(f"将执行更新脚本：{script}")
         if dry_run or not confirm(f"更新 {r.name}？"):

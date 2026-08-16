@@ -14,7 +14,7 @@ from ..checks import run_all as run_checks
 from ..checks.pkgbuild import parse_arrays
 from ..config import load
 from ..decide import decide
-from ..execute import confirm, run_live
+from ..execute import confirm, maybe_view_pkgbuild, run_live
 from ..models import PackageRecord, Source, Suggestion, review_entry
 from ..net import subprocess_env
 from ..paths import cache_home
@@ -72,6 +72,17 @@ def _flatpak(appid: str, dry_run: bool) -> None:
     )
 
 
+def _find_pkgfile(repo) -> object:
+    """在构建目录里找 makepkg 产出的包文件（.pkg.tar.zst / .pkg.tar.xz）。
+
+    返回 Path 或 None。makepkg 的产物形如 `<name>-<version>-<arch>.pkg.tar.zst`。
+    """
+    from pathlib import Path
+
+    matches = sorted(Path(repo).glob("*.pkg.tar.*"))
+    return matches[0] if matches else None
+
+
 def _aur(name: str, dry_run: bool) -> None:
     cfg = load()
     try:
@@ -112,12 +123,28 @@ def _aur(name: str, dry_run: bool) -> None:
         detail("建议：切换安装途径（官方仓库 / Flatpak / 自己构建），或自行复核 PKGBUILD 后再决定")
         detail(f"PKGBUILD 位置：{pkgbuild_path}")
 
+    # 让用户有机会逐行审阅 PKGBUILD 原文（对齐 paru 的安全行为）
+    maybe_view_pkgbuild(pkgbuild_path)
+
     if not confirm("确认安装？"):
         warn("已取消")
         return
 
     build_timeout = (cfg.get("build") or {}).get("timeout", 1800.0)
-    run_live(["makepkg", "-si"], cwd=repo, timeout=build_timeout)
+    # 三段拆分：装依赖（sudo）→ 构建（fakeroot 无 root）→ 安装（sudo），
+    # 构建阶段彻底无 root 弹窗（对齐 paru 体验）。
+    if run_live(["makepkg", "-s"], cwd=repo, timeout=build_timeout) != 0:
+        error("装构建依赖失败")
+        return
+    if run_live(["makepkg", "-f"], cwd=repo, timeout=build_timeout) != 0:
+        error("构建失败")
+        return
+    # 找到构建产物（*.pkg.tar.zst / *.pkg.tar.xz），用 pacman -U 安装
+    pkgfile = _find_pkgfile(repo)
+    if pkgfile is None:
+        error("未找到构建产物，无法安装")
+        return
+    run_live(["sudo", "pacman", "-U", "--needed", str(pkgfile)], timeout=build_timeout)
 
     source_hash = hashlib.sha256(pkgbuild_text.encode("utf-8")).hexdigest()
     now = time.strftime("%Y-%m-%d %H:%M:%S")

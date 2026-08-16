@@ -18,6 +18,7 @@ class Source(str, Enum):
     CONVERTED = "converted"   # 从 deb / npm 等转换而来
     BUILT = "built"           # 下载源码编译
     WINE = "wine"             # Windows 应用经 wine 安装
+    APPIMAGE = "appimage"     # AppImage 单文件可执行（直接部署）
 
     @property
     def tag(self) -> str:
@@ -33,6 +34,7 @@ class Platform(str, Enum):
     BUILD_SOURCE = "build-source"  # 源码编译
     WINE = "wine"                  # Windows 应用经 wine
     AUR_EXTRACT = "aur-extract"    # 提取 AUR PKGBUILD 后自己构建
+    APPIMAGE = "appimage"          # AppImage 单文件可执行
 
 
 # 来源 → 级别标签（[pool] 同时对应官方仓库和 Flatpak）
@@ -43,6 +45,7 @@ _TAG = {
     Source.CONVERTED: "[converted]",
     Source.BUILT: "[built]",
     Source.WINE: "[wine]",
+    Source.APPIMAGE: "[appimage]",
 }
 
 
@@ -126,7 +129,8 @@ class InstallTarget:
     name: str
     platform: Platform
     upstream: str = ""            # 官网地址
-    asset_url: str = ""           # 下载/源码直链
+    asset_url: str = ""           # 下载/源码直链（或本地路径）
+    source_url: str = ""          # 原始下载地址（网络直链下载前的 URL，供 .BROPUPDATE 生成；本地文件则为空）
     version: str = ""             # 版本
     deps_hint: list[str] = field(default_factory=list)  # 依赖提示
     update_strategy: str = ""     # 更新策略描述
@@ -137,6 +141,7 @@ class InstallTarget:
             "platform": self.platform.value,
             "upstream": self.upstream,
             "asset_url": self.asset_url,
+            "source_url": self.source_url,
             "version": self.version,
             "deps_hint": self.deps_hint,
             "update_strategy": self.update_strategy,
@@ -149,6 +154,7 @@ class InstallTarget:
             platform=Platform(d.get("platform", "build-source")),
             upstream=d.get("upstream", ""),
             asset_url=d.get("asset_url", ""),
+            source_url=d.get("source_url", ""),
             version=d.get("version", ""),
             deps_hint=list(d.get("deps_hint") or []),
             update_strategy=d.get("update_strategy", ""),
