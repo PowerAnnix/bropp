@@ -14,7 +14,15 @@ Please include:
 - Steps to reproduce.
 - Affected version(s).
 
-We aim to acknowledge reports within 48 hours and to fix confirmed issues promptly.
+## Response expectations
+
+Please be honest about what to expect from this project's maintenance:
+
+- bropp is maintained by a **single student / individual developer** with limited time and expertise.
+- There is **no guaranteed response time** — security reports and issues are reviewed as time allows.
+- The maintainer may use an **AI agent** to assist with triage and fixes; its suggestions are still reviewed by a human before merging.
+
+If you need a guaranteed SLA or production-grade security support, bropp in its current form is not the right tool for you. For hobby and personal use, however, reports are welcome and appreciated.
 
 ## In scope
 
