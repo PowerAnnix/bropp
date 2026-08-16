@@ -1,8 +1,8 @@
-"""search 命令：多源搜索，返回确切包名 + 获取途径。
+"""search command: multi-source search, returning exact package name + acquisition path.
 
-按 channel_priority 顺序聚合官方仓库 / AUR / Flatpak 的确定性搜索，
-显示条数由 ui.search_max_rows 控制。
-后续可在其上叠加 LLM 的"需求 → 候选"意图解析。
+Aggregate deterministic search across official repo / AUR / Flatpak in channel_priority order,
+with the number of displayed rows controlled by ui.search_max_rows.
+LLM "need → candidate" intent parsing can be layered on top later.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ def run(query: str) -> None:
         elif channel == "aur":
             try:
                 items = aur.search(query)
-                # 元数据层评分：不 clone、不跑 LLM，仅 votes/热度/孤儿/过时/新近领养
+                # Metadata-level scoring: no clone, no LLM; only votes/popularity/orphan/out-of-date/recent adoption
                 for it in items:
                     it["findings"] = analyze_metadata(it)
                     it["score"] = compute_score_from_config(it["findings"], it, None, cfg)

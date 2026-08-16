@@ -1,17 +1,17 @@
-"""统一下载：把网络 URL 下载到本地缓存，供 agent 侦察与 adinstall 下载共用。
+"""Unified download: download a network URL to the local cache, shared by agent reconnaissance and adinstall download.
 
-设计意图（why）：
-- 下载这一动作散落在 agent 的白名单工具与 adinstall 的「asset_url → 本地文件」
-  两处，安全要求（SSRF 公网校验 + 大小上限 + 代理）必须一致，否则会出现
-  「agent 下载被限制、adinstall 下载被绕过」的不一致。故抽成单一入口。
-- 返回值为 `Path`（调用方拿到的是「下载后的本地文件」这一结果），而不是
-  给 LLM 看的文本。agent 层再自己包一层文本描述（见 agent._download）。
+Design intent (why):
+- The download action is scattered across the agent's whitelisted tools and adinstall's "asset_url → local file",
+  and the security requirements (SSRF public-network validation + size limit + proxy) must be consistent, otherwise
+  an inconsistency of "agent downloads are restricted but adinstall downloads are bypassed" would arise. Hence a single entry point.
+- The return value is `Path` (the caller receives "the downloaded local file" result), not text for the LLM.
+  The agent layer wraps it with a text description itself (see agent._download).
 
-安全边界：
-- SSRF 校验：仅 http/https，主机解析出的 IP 必须全为公网，否则拒绝；
-  解析失败时放行（fail-open），见 `check_public_url` 的注释说明其取舍。
-- 大小上限：超限即中止并删除半截文件，避免撑爆磁盘 / 留下坏数据。
-- 写目标仅限缓存目录（`~/.cache/bropp/`），越界拒绝。
+Security boundaries:
+- SSRF validation: http/https only; all IPs resolved from the host must be public, otherwise reject;
+  allow on resolution failure (fail-open), see check_public_url's comment for the trade-off.
+- Size limit: abort and delete the partial file when exceeded, to avoid filling the disk / leaving bad data.
+- Write target limited to the cache directory (`~/.cache/bropp/`); out-of-bounds rejected.
 """
 
 from __future__ import annotations
@@ -22,64 +22,65 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from .config import load
+from .i18n import T
 from .net import make_client
 from .paths import cache_home
 
 
 class DownloadError(Exception):
-    """下载失败（URL 非法 / SSRF 拒绝 / 越界 / 超限 / 网络错误）的统一异常。"""
+    """Unified exception for download failure (invalid URL / SSRF rejected / out-of-bounds / limit exceeded / network error)."""
 
 
 def _is_private_ip(ip_str: str) -> bool:
-    """判断 IP 是否内网 / 环回 / 链路本地 / 保留等非公网地址（纯函数，便于测试）。"""
+    """Determine whether an IP is a non-public address (private / loopback / link-local / reserved); pure function for easy testing."""
     return not ipaddress.ip_address(ip_str).is_global
 
 
 def check_public_url(url: str) -> str | None:
-    """校验 URL 只指向公网地址；合法返回 None，否则返回错误说明。
+    """Validate that a URL only points to a public address; returns None if valid, otherwise an error message.
 
-    防 SSRF：下载目标 URL 可能由 LLM 提供（agent 侦察），可能被诱导访问
-    本机（127.0.0.1 / ::1）、内网（10/8、172.16/12、192.168/16）、
-    云元数据地址（169.254.169.254）等。规则：
-    - 仅允许 http/https；
-    - 主机名解析出的 IP 若有任一非公网（is_global=False）即拒绝；
-    - localhost / *.localhost / *.local 直接拒绝。
+    Anti-SSRF: the download target URL may be provided by the LLM (agent reconnaissance), and may be induced to access
+    the local machine (127.0.0.1 / ::1), the internal network (10/8, 172.16/12, 192.168/16),
+    cloud metadata addresses (169.254.169.254), etc. Rules:
+    - http/https only;
+    - if any IP resolved from the hostname is non-public (is_global=False), reject;
+    - localhost / *.localhost / *.local are rejected directly.
 
-    解析失败时**放行**（而非拒绝）：真正的 SSRF 目标（内网 IP 字面量、
-    localhost、云元数据 IP）都不依赖 DNS 解析，能在此被拦；而公网域名在
-    代理环境（[network] proxy）下本地直连解析常失败/被污染，若 fail-closed
-    会误伤正常下载。放行后由下游 httpx（走代理）决定成败。
-    已知残余风险：DNS 重绑定（解析与连接时二次解析不一致）属 TOCTOU，
-    需在连接层钉 IP 才能彻底解决——短期不修，故别把本校验当绝对安全。
+    Allow on resolution failure (rather than reject): real SSRF targets (internal IP literals,
+    localhost, cloud metadata IPs) do not depend on DNS resolution and can be blocked here; whereas public domains
+    under a proxy environment ([network] proxy) often fail or get poisoned on local direct resolution, and fail-closed
+    would wrongly break normal downloads. After allowing through, the downstream httpx (via proxy) decides success/failure.
+    Known residual risk: DNS rebinding (inconsistent re-resolution between lookup and connection) is a TOCTOU,
+    and can only be fully solved by pinning the IP at the connection layer — not fixed in the short term, so do not treat this validation as absolute security.
     """
     try:
         p = urlparse(url)
     except ValueError:
-        return "无效 URL"
+        return T("fetch.invalid_url")
     if p.scheme not in ("http", "https"):
-        return "仅允许 http/https"
+        return T("fetch.only_http")
     host = p.hostname
     if not host:
-        return "缺少主机名"
+        return T("fetch.missing_host")
     if host == "localhost" or host.endswith(".localhost") or host.endswith(".local"):
-        return "禁止访问本机/内网地址"
+        return T("fetch.local_forbidden")
     try:
         infos = socket.getaddrinfo(host, None)
     except socket.gaierror:
         return None
     for info in infos:
-        # info[4] 是 sockaddr 元组（IPv4: (ip, port)；IPv6: (ip, port, flowinfo, scopeid)），
-        # 第一个元素是地址字符串。显式 str() 消除类型推断歧义（str | int）。
+        # info[4] is the sockaddr tuple (IPv4: (ip, port); IPv6: (ip, port, flowinfo, scopeid)),
+        # the first element is the address string. Explicit str() removes the type-inference ambiguity (str | int).
         addr = str(info[4][0])
-        # IPv6 链路本地地址可能带 %scope（如 fe80::1%eth0），ipaddress 不认，剥离之
+        # IPv6 link-local addresses may carry a %scope (e.g. fe80::1%eth0), which ipaddress doesn't accept, so strip it
         addr = addr.split("%", 1)[0]
         if _is_private_ip(addr):
-            return "禁止访问内网/保留地址"
+            return T("fetch.private_forbidden")
     return None
 
 
 def _safe_target(dest: str) -> Path | None:
-    """把缓存目录内的相对路径解析为绝对路径；越界返回 None（防路径穿越写越界）。"""
+    """Resolve a relative path inside the cache directory to an absolute path; returns None when out of bounds (prevents path-traversal writes)."""
     base = cache_home().resolve()
     target = (base / dest).resolve() if dest else base
     if not str(target).startswith(str(base) + "/") and target != base:
@@ -94,24 +95,24 @@ def download_to_cache(
     allow_private: bool | None = None,
     max_bytes: int | None = None,
 ) -> Path:
-    """把 `url` 下载到缓存目录，返回本地文件路径。
+    """Download `url` to the cache directory and return the local file path.
 
-    参数：
-    - url：下载地址（仅 http/https）。
-    - dest：缓存目录内的相对路径；为空则落到 `downloads/` 子目录、取 URL 文件名。
-    - allow_private：是否放行内网地址；None（默认）时读 config 的 agent.allow_private_urls。
-    - max_bytes：最大字节数；None（默认）时读 config 的 agent.download_max_bytes。
+    Arguments:
+    - url: download address (http/https only).
+    - dest: relative path inside the cache directory; when empty it falls into the `downloads/` subdirectory with the URL's filename.
+    - allow_private: whether to allow internal addresses; when None (default) reads config's agent.allow_private_urls.
+    - max_bytes: maximum bytes; when None (default) reads config's agent.download_max_bytes.
 
-    抛出 DownloadError（携带人话说明）而非返回错误码，调用方据此决定
-    是否中止 / 降级。成功时保证文件完整落盘（超限会删除半截文件）。
+    Raises DownloadError (carrying a human-readable message) rather than returning an error code, and the caller decides
+    whether to abort / degrade based on it. On success it guarantees the file is fully written (the partial file is deleted when the limit is exceeded).
     """
     url = url.strip()
     if not url:
-        raise DownloadError("缺少 URL")
+        raise DownloadError(T("fetch.missing_url"))
 
-    # 安全默认值：max_bytes 未显式给定时，从 config 的 agent.download_max_bytes 取；
-    # allow_private 未显式给定时，从 config 的 agent.allow_private_urls 取（默认禁止）。
-    # 用 settings.get_setting().default 作为兜底，避免在代码里写死魔法数字。
+    # Safe defaults: when max_bytes is not explicitly given, take it from config's agent.download_max_bytes;
+    # when allow_private is not explicitly given, take it from config's agent.allow_private_urls (default deny).
+    # Use settings.get_setting().default as a fallback to avoid hardcoding magic numbers in code.
     from .settings import get_setting
 
     cfg = load()
@@ -129,9 +130,9 @@ def download_to_cache(
 
     target = _safe_target(dest)
     if target is None:
-        raise DownloadError("目标路径超出缓存目录")
+        raise DownloadError(T("fetch.path_outside_cache"))
     if not dest:
-        # 默认落到 downloads/ 子目录，避免与包目录（~/.cache/bropp/<name>/）混在一起
+        # by default fall into the downloads/ subdirectory, to avoid mixing with package directories (~/.cache/bropp/<name>/)
         name = Path(urlparse(url).path).name or "download"
         target = target / "downloads" / name
 
@@ -148,12 +149,12 @@ def download_to_cache(
                             f.close()
                             target.unlink(missing_ok=True)
                             raise DownloadError(
-                                f"下载超过上限 {max_bytes} 字节，已中止并清理半截文件"
+                                T("fetch.exceeded", max_bytes=max_bytes)
                             )
                         f.write(chunk)
     except DownloadError:
         raise
     except Exception as e:
-        raise DownloadError(f"下载失败：{e}") from e
+        raise DownloadError(T("fetch.failed", e=e)) from e
 
     return target

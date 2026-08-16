@@ -1,21 +1,24 @@
-"""wine 流水线：把 Windows 应用（.exe 安装包）装进隔离的 wine prefix。
+"""wine pipeline: install a Windows application (.exe installer) into an isolated wine prefix.
 
-定位与边界（实机验证结论，见 TESTS.md 6e）：
-- wine 适合「wine 友好」的 Windows 应用（如网易云，CEF 系全量安装包）；
-- 不适合「Electron + PowerShell/WMI 风控 + 在线下载器」类应用（如豆包），
-  这类 wine 基本跑不了，故安装前做**兼容性预判**，高风险时警告用户。
+Positioning and boundaries (conclusions from real-machine verification, see TESTS.md 6e):
+- wine suits "wine-friendly" Windows applications (e.g. NetEase Cloud Music, full
+  CEF-based installer packages);
+- it does not suit "Electron + PowerShell/WMI risk control + online downloader"
+  applications (e.g. Doubao), which basically cannot run under wine, so a
+  **compatibility pre-check** is performed before install and the user is warned on high risk.
 
-安全边界：wine 应用是闭源 Windows 二进制，不做内容审查，只「警告 + 确认闸门」。
-prefix 是 pacman 追踪不到的，卸载靠 `.BROREMOVE` 删 prefix + 残留。
+Security boundary: wine applications are closed-source Windows binaries, no content
+review is done, only "warn + confirm gate". The prefix is not tracked by pacman;
+uninstall relies on `.BROREMOVE` to delete the prefix + remnants.
 
-关键坑（均已实机踩过并规避）：
-- wine 中文输出是 GBK，subprocess 需 errors="replace"；
-- wine fixme 日志刷爆 pipe 会卡死，wineboot/install 应丢 stderr；
-- wineboot 首次弹 mono/gecko 提示，headless 会卡；
-- DPI 两步法：先 96 在软件内开高 DPI，再调 192。
+Key pitfalls (all encountered on real machines and avoided):
+- wine's Chinese output is GBK, subprocess needs errors="replace";
+- wine fixme logs flooding the pipe will hang, wineboot/install should drop stderr;
+- wineboot shows a mono/gecko prompt on first run, headless will hang;
+- DPI two-step: first 96 to enable high DPI in the app, then adjust to 192.
 
-纯函数（pe_imports / detect_installer / silent_args / classify_deps /
-compat_risks）无副作用、可单测；run_pipeline 是编排层。
+Pure functions (pe_imports / detect_installer / silent_args / classify_deps /
+compat_risks) have no side effects and are unit-testable; run_pipeline is the orchestration layer.
 """
 
 from __future__ import annotations
@@ -25,6 +28,7 @@ from pathlib import Path
 
 from ..config import load
 from ..execute import confirm
+from ..i18n import T
 from ..models import PackageRecord, Source
 from ..paths import BROREMOVE, cache_home
 from ..render import detail, error, phase, warn
@@ -33,14 +37,15 @@ from ..util import run
 
 
 # --------------------------------------------------------------------------
-# 纯函数（可单测，来自 tools/wine_probe.py 的实机验证）
+# Pure functions (unit-testable, verified on real machines from tools/wine_probe.py)
 # --------------------------------------------------------------------------
 
 def pe_imports(exe: str) -> list[str]:
-    """读 PE 的 import 表，返回依赖的 DLL 名列表（去重、排序）。
+    """Read the PE import table, returning the list of dependent DLL names (deduplicated, sorted).
 
-    用 objdump -p 解析；非 PE 或失败返回空列表。这是判断「是否需要
-    .NET(mscoree) / VC++(vcruntime) / DirectX(d3d*)」的确定性依据。
+    Parse with objdump -p; return an empty list for non-PE or failure. This is the
+    deterministic basis for judging "whether .NET(mscoree) / VC++(vcruntime) /
+    DirectX(d3d*) is needed".
     """
     result = run(["objdump", "-p", exe], timeout=30)
     if not result.ok:
@@ -55,7 +60,7 @@ def pe_imports(exe: str) -> list[str]:
 
 
 def detect_installer(exe: str) -> str | None:
-    """判断安装包类型：'nsis' / 'inno' / 'msi' / None（未识别）。"""
+    """Determine the installer type: 'nsis' / 'inno' / 'msi' / None (unrecognized)."""
     result = run(["strings", "-n", "8", exe], timeout=30)
     if not result.ok:
         return None
@@ -70,7 +75,7 @@ def detect_installer(exe: str) -> str | None:
 
 
 def silent_args(installer: str | None) -> list[str]:
-    """按打包器返回静默安装参数。"""
+    """Return silent install arguments based on the packager."""
     if installer == "nsis":
         return ["/S"]
     if installer == "inno":
@@ -81,9 +86,9 @@ def silent_args(installer: str | None) -> list[str]:
 
 
 def classify_deps(dlls: list[str]) -> dict[str, list[str]]:
-    """把 DLL 依赖分类成 wine 组件信号。
+    """Classify DLL dependencies into wine component signals.
 
-    返回 {component: [命中的 dll]}：dotnet / vcrun / d3dx / mono。
+    Returns {component: [matched dlls]}: dotnet / vcrun / d3dx / mono.
     """
     result: dict[str, list[str]] = {}
     rules = {
@@ -100,25 +105,25 @@ def classify_deps(dlls: list[str]) -> dict[str, list[str]]:
 
 
 def compat_risks(dlls: list[str], installer: str | None, exe_size: int) -> list[str]:
-    """兼容性预判：返回高风险信号的人话列表（空列表 = 未发现高风险）。
+    """Compatibility pre-check: return a plain-language list of high-risk signals (empty list = no high risk found).
 
-    依据实机结论（TESTS.md 6e）：
-    - Electron/Chromium 特征 → wine 的 EGL/GPU 常崩；
-    - PowerShell/WMI 调用 → wine 无 PowerShell（stub）；
-    - NSIS「在线下载器」（体积小 + 无嵌入 payload）→ 联网依赖 + 下载地址动态。
+    Based on real-machine conclusions (TESTS.md 6e):
+    - Electron/Chromium characteristics → wine's EGL/GPU often crashes;
+    - PowerShell/WMI calls → wine has no PowerShell (stub);
+    - NSIS "online downloader" (small size + no embedded payload) → network dependency + dynamic download URL.
     """
     risks: list[str] = []
     joined = " ".join(dlls)
     if any(k in joined for k in ("libegl", "libgles", "electron", "chromium", "libcef")):
-        risks.append("检测到 Electron/Chromium/CEF 内核，wine 的 GPU 渲染可能异常（可尝试软渲染）")
-    # PowerShell 特征只能从安装包字符串/行为判断，这里从体积 + 无 payload 推断在线下载器
+        risks.append(T("wine.risk_electron"))
+    # PowerShell characteristics can only be judged from installer strings/behavior; here infer an online downloader from size + no payload
     if installer == "nsis" and exe_size < 15_000_000:
-        risks.append("疑似 NSIS「在线下载器」（体积小，可能安装时联网下载 + 调 PowerShell/WMI 风控），wine 大概率失败")
+        risks.append(T("wine.risk_online_installer"))
     return risks
 
 
 # --------------------------------------------------------------------------
-# prefix 管理（接 bropp 缓存目录）
+# prefix management (connected to the bropp cache directory)
 # --------------------------------------------------------------------------
 
 def _wine_env(prefix: Path) -> dict:
@@ -126,7 +131,7 @@ def _wine_env(prefix: Path) -> dict:
 
 
 def create_prefix(prefix: Path, arch: str = "win64") -> tuple[bool, str]:
-    """创建并初始化 wine prefix；返回 (成功, 简述)。"""
+    """Create and initialize a wine prefix; return (success, brief description)."""
     env = _wine_env(prefix)
     if arch == "win32":
         env["WINEARCH"] = "win32"
@@ -138,7 +143,7 @@ def create_prefix(prefix: Path, arch: str = "win64") -> tuple[bool, str]:
 
 
 def set_dpi(prefix: Path, scale: int) -> tuple[bool, str]:
-    """写 DPI 缩放（LogPixels）到 prefix 注册表。"""
+    """Write DPI scaling (LogPixels) to the prefix registry."""
     result = run(
         ["wine", "reg", "add", r"HKCU\Control Panel\Desktop", "/v", "LogPixels",
          "/t", "REG_DWORD", "/d", str(scale), "/f"],
@@ -150,7 +155,7 @@ def set_dpi(prefix: Path, scale: int) -> tuple[bool, str]:
 
 
 def has_mono_gecko(prefix: Path) -> tuple[bool, bool]:
-    """检查 prefix 里是否已装 mono / gecko。"""
+    """Check whether mono / gecko are already installed in the prefix."""
     mono_dir = prefix / "drive_c" / "windows" / "mono"
     gecko_dir = prefix / "drive_c" / "windows" / "gecko"
     gecko32 = prefix / "drive_c" / "windows" / "syswow64" / "gecko"
@@ -162,78 +167,80 @@ def has_mono_gecko(prefix: Path) -> tuple[bool, bool]:
 # --------------------------------------------------------------------------
 
 def run_pipeline(target) -> None:
-    """wine 流水线：兼容性预判 → 建 prefix → DPI → mono/gecko 检查 → 静默安装 → 记状态库。"""
+    """wine pipeline: compatibility pre-check → create prefix → DPI → mono/gecko check → silent install → record to state store."""
     cfg = load()
     exe = target.asset_url or ""
     exe_path = Path(exe)
     if not exe_path.is_file():
-        error(f"安装包不存在：{exe}")
+        error(T("wine.installer_not_found", exe=exe))
         return
 
     name = target.name or exe_path.stem
     prefix = cache_home() / "wine" / name
 
-    # 1. 兼容性预判
+    # 1. Compatibility pre-check
     dlls = pe_imports(exe)
     installer = detect_installer(exe)
     risks = compat_risks(dlls, installer, exe_path.stat().st_size)
-    phase(f"wine 安装：{name}")
-    detail(f"安装包 {exe_path.name} · 打包器 {installer or '未识别'}")
+    phase(T("wine.title", name=name))
+    detail(T("wine.pkg_info", name=exe_path.name, installer=installer or T("wine.unrecognized")))
 
-    # 2. 建 prefix + DPI + mono/gecko
+    # 2. Create prefix + DPI + mono/gecko
     wine_cfg = cfg.get("wine") or {}
     arch = wine_cfg.get("arch", "win64")
     dpi = int(wine_cfg.get("dpi_scale", 96))
 
     ok, err = create_prefix(prefix, arch)
     if not ok:
-        error(f"创建 wine prefix 失败：{err}")
+        error(T("wine.prefix_failed", err=err))
         return
     ok, err = set_dpi(prefix, dpi)
     if ok:
-        detail(f"DPI 缩放 {dpi}（{(dpi / 96 * 100):.0f}%）")
+        detail(T("wine.dpi_scale", dpi=dpi, pct=(dpi / 96 * 100)))
     else:
-        warn(f"设置 DPI 失败：{err}")
+        warn(T("wine.dpi_failed", err=err))
 
     mono, gecko = has_mono_gecko(prefix)
-    detail(f"mono: {'已装' if mono else '未装（.NET 应用需 wine-mono）'} · gecko: {'已装' if gecko else '未装（HTML/CEF 应用需 wine-gecko）'}")
+    mono_s = T("wine.installed") if mono else T("wine.mono_missing")
+    gecko_s = T("wine.installed") if gecko else T("wine.gecko_missing")
+    detail(T("wine.mono_gecko", mono=mono_s, gecko=gecko_s))
 
-    # 3. 兼容性风险提示 + 确认闸门
+    # 3. Compatibility risk prompt + confirm gate
     if risks:
-        warn("兼容性预判发现高风险信号：")
+        warn(T("wine.risk_header"))
         for r in risks:
             warn(f"  - {r}")
-    warn("该包是 Windows 二进制（wine），未做内容审查，安装存在风险，请自行确认来源可信")
+    warn(T("wine.binary_warn"))
 
-    if not confirm("确认安装？"):
-        warn("已取消")
+    if not confirm(T("common.confirm_install")):
+        warn(T("common.cancelled"))
         return
 
-    # 4. 静默安装
+    # 4. Silent install
     args = silent_args(installer)
     timeout = int(wine_cfg.get("timeout", 600))
-    detail(f"静默安装：wine {exe_path.name} {' '.join(args)}")
+    detail(T("wine.silent_install", name=exe_path.name, args=" ".join(args)))
     result = run(["wine", str(exe_path), *args], timeout=timeout, env=_wine_env(prefix), drop_stderr=True)
     if not result.ok:
-        error(f"wine 安装失败（返回码 {result.returncode}）：{result.stderr.strip()[-500:]}")
+        error(T("wine.install_failed", rc=result.returncode, err=result.stderr.strip()[-500:]))
         return
 
-    # 5. 记状态库（source=wine）+ 生成 .BROREMOVE（删 prefix）
+    # 5. Record to state store (source=wine) + generate .BROREMOVE (deletes the prefix)
     StateStore().upsert(
         PackageRecord(
             name=name,
             source=Source.WINE,
             version=target.version or "",
-            notes=f"wine 安装（prefix: {prefix}）",
+            notes=T("wine.notes", prefix=prefix),
             last_reviewed_at=time.strftime("%Y-%m-%d %H:%M:%S"),
         )
     )
-    # .BROREMOVE：卸载时删掉整个 prefix（pacman 追踪不到）
+    # .BROREMOVE: delete the whole prefix on uninstall (not tracked by pacman)
     remove_script = prefix / BROREMOVE
     remove_script.write_text(
         f"#!/bin/bash\n# wine prefix 清理脚本（由 bropp 生成）\nrm -rf \"{prefix}\"\n",
         encoding="utf-8",
     )
-    phase(f"已安装 {name}")
-    detail("已写入状态库（来源：wine）")
-    detail("提示：部分应用需先在软件内开启高 DPI，再调 wine.dpi_scale 到 192 获得最佳观感")
+    phase(T("install.done", name=name))
+    detail(T("wine.done_note"))
+    detail(T("wine.dpi_hint"))

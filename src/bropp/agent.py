@@ -1,10 +1,10 @@
-"""有界 agent：白名单工具 + 步数上限 + 可中止 + 执行域剥离。
+"""A bounded agent: whitelisted tools + step limit + abortable + execution domain isolation.
 
-设计要点（见 DevelopingNotes「Agent 实现方案」）：
-- 工具调用用**原生 function calling**（OpenAI tools 参数），模型返回结构化 tool_calls；
-- 白名单工具硬编码注册，LLM 不能自由添加工具；
-- 写操作（download / write_script）仅限缓存目录；makepkg/wine/pacman 永不为工具；
-- ask_user 是预留槽位：默认不注册，传入 handler 才启用。
+Design points (see DevelopingNotes "Agent implementation plan"):
+- Tool calls use **native function calling** (OpenAI tools parameter); the model returns structured tool_calls;
+- Whitelisted tools are hardcoded and registered, the LLM cannot freely add tools;
+- Write operations (download / write_script) are limited to the cache directory; makepkg/wine/pacman are never tools;
+- ask_user is a reserved slot: not registered by default, only enabled when a handler is passed in.
 """
 
 from __future__ import annotations
@@ -21,15 +21,15 @@ from .util import run
 
 @dataclass
 class Tool:
-    """一个白名单工具。"""
+    """A single whitelisted tool."""
 
     name: str
-    description: str                              # 给 LLM 看的说明
-    schema: dict                                  # 参数 JSON schema（给 LLM 看）
-    handler: Callable[[dict], str]                # 执行：参数 dict -> 结果文本
+    description: str                              # description shown to the LLM
+    schema: dict                                  # parameter JSON schema (shown to the LLM)
+    handler: Callable[[dict], str]                # execution: argument dict -> result text
 
     def to_openai(self) -> dict:
-        """转成 OpenAI function calling 的 tool 定义。"""
+        """Convert to an OpenAI function calling tool definition."""
         return {
             "type": "function",
             "function": {
@@ -42,16 +42,16 @@ class Tool:
 
 @dataclass
 class AgentResult:
-    """一次 agent 运行的结果。"""
+    """The result of one agent run."""
 
-    answer: str            # 最终答案（中止时可能是错误说明）
-    steps: int             # 执行的步数
-    aborted: bool          # 是否未正常完成（超限 / 外部中止 / LLM 错误）
-    history: list[dict] = field(default_factory=list)  # 完整消息历史，供审查/排查
+    answer: str            # final answer (may be an error message when aborted)
+    steps: int             # number of steps executed
+    aborted: bool          # whether it did not complete normally (limit exceeded / external abort / LLM error)
+    history: list[dict] = field(default_factory=list)  # full message history, for review/troubleshooting
 
 
 def parse_agent_output(text: str) -> dict | None:
-    """从 LLM 输出容错提取 JSON 对象（容忍 markdown 围栏、前后废话）。"""
+    """Tolerantly extract a JSON object from LLM output (tolerating markdown fences and surrounding noise)."""
     text = re.sub(r"```(?:json)?", "", text)
     start = text.find("{")
     end = text.rfind("}")
@@ -64,7 +64,7 @@ def parse_agent_output(text: str) -> dict | None:
 
 
 def build_system_prompt(tools: dict[str, Tool], goal: str) -> str:
-    """生成 system prompt：目标 + 工具使用提示（工具定义由 API 的 tools 参数传递）。"""
+    """Build the system prompt: goal + tool usage hints (tool definitions are passed via the API's tools parameter)."""
     lines = [
         goal,
         "",
@@ -82,15 +82,15 @@ def run_agent(
     should_abort: Callable[[], bool] | None = None,
     on_step: Callable[[int, str, dict, str], None] | None = None,
 ) -> AgentResult:
-    """运行有界 agent 循环（原生 function calling），直到模型给出最终答案 / 超限 / 被中止。
+    """Run a bounded agent loop (native function calling) until the model gives a final answer / exceeds the limit / is aborted.
 
-    参数：
-    - llm：LLM 实例（需支持 chat_tools(messages, tools)）
-    - system：system prompt（描述目标）
-    - tools：白名单工具注册表 {name: Tool}
-    - max_steps：最大步数上限
-    - should_abort：每步调用，返回 True 则中止（用于 Ctrl-C 等）
-    - on_step：每步回调（渲染进度/日志），签名 (step, tool_name, arg, result)
+    Arguments:
+    - llm: LLM instance (must support chat_tools(messages, tools))
+    - system: system prompt (describes the goal)
+    - tools: whitelisted tool registry {name: Tool}
+    - max_steps: maximum step limit
+    - should_abort: called each step; returning True aborts (used for Ctrl-C etc.)
+    - on_step: per-step callback (renders progress/log), signature (step, tool_name, arg, result)
     """
     messages: list[dict] = [{"role": "system", "content": system}]
     tool_defs = [t.to_openai() for t in tools.values()]
@@ -105,11 +105,11 @@ def run_agent(
             return AgentResult(f"LLM 调用失败：{e}", step, True, messages)
 
         if not tool_calls:
-            # 模型不再请求工具，content 即最终答案
+            # the model no longer requests a tool, so content is the final answer
             messages.append({"role": "assistant", "content": content})
             return AgentResult(content, step + 1, False, messages)
 
-        # 记录 assistant 的 tool_calls，然后逐个执行
+        # record the assistant's tool_calls, then execute them one by one
         messages.append({"role": "assistant", "content": content or None, "tool_calls": tool_calls})
         for tc in tool_calls:
             fn = tc.get("function", {})
@@ -134,10 +134,10 @@ def run_agent(
 
 
 # --------------------------------------------------------------------------
-# 白名单工具实现
+# Whitelisted tool implementations
 # --------------------------------------------------------------------------
 
-# 只读命令白名单：命令名 -> 允许的子命令集合（空集合表示任意参数）
+# Read-only command whitelist: command name -> set of allowed subcommands (empty set means any arguments)
 _READONLY_ALLOWED: dict[str, set[str]] = {
     "file": set(),
     "cat": set(),
@@ -149,7 +149,7 @@ _READONLY_ALLOWED: dict[str, set[str]] = {
 
 
 def _strip_html(text: str) -> str:
-    """粗略去 HTML 标签，得到纯文本。"""
+    """Roughly strip HTML tags to obtain plain text."""
     text = re.sub(r"<script[\s\S]*?</script>", " ", text, flags=re.IGNORECASE)
     text = re.sub(r"<style[\s\S]*?</style>", " ", text, flags=re.IGNORECASE)
     text = re.sub(r"<[^>]+>", " ", text)
@@ -161,7 +161,7 @@ def _strip_html(text: str) -> str:
 
 
 def _agent_limits() -> tuple[bool, int, int]:
-    """读取 agent 工具的网络限制配置：(allow_private_urls, fetch_max_bytes, download_max_bytes)。"""
+    """Read the agent tools' network limit config: (allow_private_urls, fetch_max_bytes, download_max_bytes)."""
     from .config import load
 
     a = load().get("agent") or {}
@@ -202,7 +202,7 @@ def _web_fetch(arg: dict) -> str:
         with make_client() as client:
             with client.stream("GET", url, follow_redirects=True) as resp:
                 resp.raise_for_status()
-                # 有界读取：只读 fetch_max 字节，防超大页面拖垮内存
+                # bounded read: only read fetch_max bytes, to prevent oversized pages from exhausting memory
                 buf = bytearray()
                 for chunk in resp.iter_bytes():
                     buf.extend(chunk)
@@ -215,11 +215,12 @@ def _web_fetch(arg: dict) -> str:
 
 
 def _download(arg: dict) -> str:
-    """下载到缓存（agent 白名单工具入口）。
+    """Download to the cache (agent whitelist tool entry point).
 
-    薄封装：真正逻辑在 fetch.download_to_cache（与 adinstall 共用的统一下载），
-    这里只把结果翻译成「给 LLM 看的文本」——LLM 需要知道下载是否成功、落在哪，
-    而 adinstall 需要的是 Path 结果，故两层返回形态不同、内核同一。
+    Thin wrapper: the real logic is in fetch.download_to_cache (the unified download shared with adinstall);
+    here it only translates the result into "text for the LLM" — the LLM needs to know whether the download
+    succeeded and where it landed, while adinstall needs a Path result, so the two layers return different
+    shapes but share the same core.
     """
     url = str(arg.get("url", "")).strip()
     dest = str(arg.get("dest", "")).strip()
@@ -271,7 +272,7 @@ def _write_script(arg: dict) -> str:
 
 
 def build_tools(ask_user: Callable[[dict], str] | None = None) -> dict[str, Tool]:
-    """构造白名单工具注册表。ask_user 为 None 时（默认）不注册该工具（预留槽位）。"""
+    """Construct the whitelist tool registry. When ask_user is None (default) that tool is not registered (reserved slot)."""
     tools = {
         "web_search": Tool(
             "web_search",

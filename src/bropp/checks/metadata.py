@@ -1,4 +1,4 @@
-"""元数据检查：维护者、票数、人气、孤儿、过期、老包近期修改。"""
+"""Metadata checks: maintainer, votes, popularity, orphan, out-of-date, recent modification of old packages."""
 
 from __future__ import annotations
 
@@ -23,9 +23,10 @@ def analyze(info: dict | None) -> list[dict]:
     if info.get("out_of_date"):
         findings.append({"severity": "low", "tag": "过时", "message": "上游已标记过期"})
 
-    # 低人气老包近期被修改（疑似新近领养/维护者变更）：当前攻击的典型特征是
-    # 领养低人气孤儿包后立刻推送恶意更新。精确的领养检测需 AUR 领养历史（当前 RPC 未提供），
-    # 这里用「低票 + 老包 + 近期活跃」作近似，高票活跃包不误报。
+    # A low-popularity old package recently modified (suspected recent adoption / maintainer change): a typical
+    # feature of current attacks is adopting a low-popularity orphan package and immediately pushing a malicious update.
+    # Precise adoption detection requires AUR adoption history (not provided by the current RPC), so here
+    # "low votes + old package + recently active" is used as an approximation, and high-vote active packages are not falsely flagged.
     first = info.get("first_submitted")
     last = info.get("last_modified")
     if maintainer and first and last and votes < 20:

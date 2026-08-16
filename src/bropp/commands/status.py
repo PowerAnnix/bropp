@@ -1,7 +1,8 @@
-"""status 命令：读状态库展示，并与系统状态交叉核对。"""
+"""status command: display the state store and cross-check against system state."""
 
 from __future__ import annotations
 
+from ..i18n import T
 from ..models import Source
 from ..render import error, render_status, render_status_single
 from ..sources import flatpak, official
@@ -14,7 +15,7 @@ def run(pkg: str | None = None) -> None:
     if pkg is not None:
         record = store.get(pkg)
         if record is None:
-            error(f"状态库中没有 {pkg}")
+            error(T("report.not_found", name=pkg))
             return
         render_status_single(record, _installed(record))
         return

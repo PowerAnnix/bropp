@@ -1,6 +1,6 @@
-"""核心数据类型。
+"""Core data types.
 
-状态库与各模块之间传递的"语言"，都定义在这里。
+The "language" passed between the state store and each module is defined here.
 """
 
 from __future__ import annotations
@@ -10,34 +10,34 @@ from enum import Enum
 
 
 class Source(str, Enum):
-    """包的来源（安装渠道 / 获取方式）。"""
+    """Package source (install channel / acquisition method)."""
 
-    OFFICIAL = "official"     # 官方仓库（pacman）
+    OFFICIAL = "official"     # official repository (pacman)
     FLATPAK = "flatpak"       # Flatpak / Flathub
     AUR = "aur"               # AUR
-    CONVERTED = "converted"   # 从 deb / npm 等转换而来
-    BUILT = "built"           # 下载源码编译
-    WINE = "wine"             # Windows 应用经 wine 安装
-    APPIMAGE = "appimage"     # AppImage 单文件可执行（直接部署）
+    CONVERTED = "converted"   # converted from deb / npm etc.
+    BUILT = "built"           # compiled from downloaded source
+    WINE = "wine"             # Windows app installed via wine
+    APPIMAGE = "appimage"     # AppImage single-file executable (directly deployed)
 
     @property
     def tag(self) -> str:
-        """用户可见的级别标签。"""
+        """User-visible level tag."""
         return _TAG[self]
 
 
 class Platform(str, Enum):
-    """adsearch 判定的构建类型（安装目标的 platform 字段）。"""
+    """Build type determined by adsearch (the platform field of an install target)."""
 
-    CONVERT_DEB = "convert-deb"    # deb 包 → Arch
-    CONVERT_NPM = "convert-npm"    # npm 包 → Arch
-    BUILD_SOURCE = "build-source"  # 源码编译
-    WINE = "wine"                  # Windows 应用经 wine
-    AUR_EXTRACT = "aur-extract"    # 提取 AUR PKGBUILD 后自己构建
-    APPIMAGE = "appimage"          # AppImage 单文件可执行
+    CONVERT_DEB = "convert-deb"    # deb package -> Arch
+    CONVERT_NPM = "convert-npm"    # npm package -> Arch
+    BUILD_SOURCE = "build-source"  # compile from source
+    WINE = "wine"                  # Windows app via wine
+    AUR_EXTRACT = "aur-extract"    # extract AUR PKGBUILD then build ourselves
+    APPIMAGE = "appimage"          # AppImage single-file executable
 
 
-# 来源 → 级别标签（[pool] 同时对应官方仓库和 Flatpak）
+# source -> level tag ([pool] covers both official repo and Flatpak)
 _TAG = {
     Source.OFFICIAL: "[pool]",
     Source.FLATPAK: "[pool]",
@@ -50,7 +50,7 @@ _TAG = {
 
 
 class Verdict(str, Enum):
-    """审查结论。"""
+    """Review verdict."""
 
     SAFE = "safe"
     SUSPICIOUS = "suspicious"
@@ -58,28 +58,28 @@ class Verdict(str, Enum):
 
 
 class Suggestion(str, Enum):
-    """安装建议等级（由综合评分映射而来）。"""
+    """Install suggestion level (mapped from the aggregate score)."""
 
-    RECOMMEND = "recommend"  # 推荐
-    CAUTION = "caution"      # 谨慎
-    AVOID = "avoid"          # 不建议
+    RECOMMEND = "recommend"  # recommend
+    CAUTION = "caution"      # caution
+    AVOID = "avoid"          # avoid
 
 
 @dataclass
 class PackageRecord:
-    """状态库里的一条包记录。"""
+    """A single package record in the state store."""
 
     name: str
     source: Source
     version: str = ""
     verdict: Verdict = Verdict.UNKNOWN
-    source_hash: str = ""       # 审查时的源码/PKGBUILD 指纹，用于判断"变没变"
-    source_snapshot: dict = field(default_factory=dict)  # PKGBUILD 的 source/*sums 快照（parse_arrays 产出），供 update 做字段级 diff
-    last_reviewed_at: str = ""  # 上次审查时间
-    notes: str = ""             # 审查摘要 / 备注
-    score: int | None = None              # 综合信任分 0-100；None 表示未评分
-    suggestion: Suggestion | None = None  # 安装建议等级
-    review_history: list[dict] = field(default_factory=list)  # 历史审查结论（时间正序），report 展示
+    source_hash: str = ""       # fingerprint of source/PKGBUILD at review time, used to detect "changed or not"
+    source_snapshot: dict = field(default_factory=dict)  # snapshot of PKGBUILD source/*sums (from parse_arrays), for update field-level diff
+    last_reviewed_at: str = ""  # last review timestamp
+    notes: str = ""             # review summary / notes
+    score: int | None = None              # aggregate trust score 0-100; None means not scored
+    suggestion: Suggestion | None = None  # install suggestion level
+    review_history: list[dict] = field(default_factory=list)  # review history (chronological), shown by report
 
     def to_dict(self) -> dict:
         return {
@@ -115,25 +115,26 @@ class PackageRecord:
 
 
 def review_entry(at: str, verdict: Verdict, score: int | None, summary: str) -> dict:
-    """构造一条审查历史记录（供 install/update 追加、report 展示）。"""
+    """Build a review history entry (appended by install/update, shown by report)."""
     return {"at": at, "verdict": verdict.value, "score": score, "summary": summary}
 
 
 @dataclass
 class InstallTarget:
-    """adsearch 产出的安装目标文档：一个待安装软件的关键信息。
+    """The install target document produced by adsearch: key info of software to install.
 
-    落盘到缓存目录，可人工编辑、可重跑，是 adsearch ↔ adinstall 的契约。
+    Persisted to the cache directory, human-editable and re-runnable; it is the
+    contract between adsearch and adinstall.
     """
 
     name: str
     platform: Platform
-    upstream: str = ""            # 官网地址
-    asset_url: str = ""           # 下载/源码直链（或本地路径）
-    source_url: str = ""          # 原始下载地址（网络直链下载前的 URL，供 .BROPUPDATE 生成；本地文件则为空）
-    version: str = ""             # 版本
-    deps_hint: list[str] = field(default_factory=list)  # 依赖提示
-    update_strategy: str = ""     # 更新策略描述
+    upstream: str = ""            # official website URL
+    asset_url: str = ""           # download/source direct link (or local path)
+    source_url: str = ""          # original download URL (before network download; for .BROPUPDATE; empty for local files)
+    version: str = ""             # version
+    deps_hint: list[str] = field(default_factory=list)  # dependency hints
+    update_strategy: str = ""     # update strategy description
 
     def to_dict(self) -> dict:
         return {

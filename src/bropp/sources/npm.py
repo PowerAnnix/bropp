@@ -1,4 +1,4 @@
-"""npm registry 搜索：确定性候选来源（convert-npm）。"""
+"""npm registry search: deterministic candidate source (convert-npm)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from ..net import make_client
 
 
 def parse_npm_search(data: dict) -> list[dict]:
-    """解析 npm search API 响应，返回 [{name, version, description, url, source}]。"""
+    """Parse npm search API response, returning [{name, version, description, url, source}]."""
     results: list[dict] = []
     for o in data.get("objects", []):
         pkg = o.get("package", {})
@@ -27,7 +27,7 @@ def parse_npm_search(data: dict) -> list[dict]:
 
 
 def search(term: str, timeout: float | None = None) -> list[dict]:
-    """按关键词搜索 npm 包；网络/协议错误抛异常（由调用方处理）。"""
+    """Search npm packages by keyword; raise on network/protocol errors (handled by the caller)."""
     with make_client(timeout=timeout) as client:
         resp = client.get(
             "https://registry.npmjs.org/-/v1/search",

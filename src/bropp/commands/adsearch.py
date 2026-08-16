@@ -1,12 +1,12 @@
-"""adsearch 命令：搜"Arch 里没有"的软件，产出安装目标文档。
+"""adsearch command: search for software "not in Arch" and produce an install target document.
 
-流程：
-1. 官方下载源模式库命中 → 直接用官方 API 拿直链；
-2. 否则 agent 侦察（LLM + 白名单工具）找官网/直链、判断 platform；
-3. 产出「安装目标文档」落盘到缓存目录（可人工编辑、可重跑）。
+Flow:
+1. Official download-source pattern library hit → fetch direct link directly via the official API;
+2. Otherwise agent recon (LLM + whitelisted tools) to find the official site/direct link and determine platform;
+3. Produce an "install target document" saved to the cache directory (manually editable, re-runnable).
 
-注意：确定性搜索（npm/GitHub/AUR）不在这里——Arch 生态内用 `bropp search`，
-Arch 生态外的候选由 agent 侦察用 web_search 自行发现。
+Note: deterministic search (npm/GitHub/AUR) does not live here — within the Arch ecosystem use `bropp search`,
+candidates outside the Arch ecosystem are discovered by agent recon using web_search on its own.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ import json
 from ..agent import build_tools, parse_agent_output, run_agent
 from ..config import load
 from ..download_sources import KNOWN_SOURCES, fetch_info, match as match_known
+from ..i18n import T
 from ..llm import llm_from_config
 from ..models import InstallTarget, Platform
 from ..paths import cache_home
@@ -25,14 +26,14 @@ from ..skills import load as load_skill
 
 def run(query: str) -> None:
     cfg = load()
-    phase(f"adsearch：{query}")
+    phase(T("adsearch.title", query=query))
 
-    # 官方下载源模式库命中 → 直接拿直链
+    # Official download-source pattern library hit → get direct link directly
     known = match_known(query)
     if known:
         info = fetch_info(known)
         if info.get("asset_url"):
-            detail(f"模式库命中：官方直链 {info['asset_url']}")
+            detail(T("adsearch.pattern_hit", url=info["asset_url"]))
             _save_and_show(
                 InstallTarget(
                     name=known.get("name", query),
@@ -44,33 +45,33 @@ def run(query: str) -> None:
             )
             return
 
-    # agent 侦察
+    # agent recon
     llm = llm_from_config(cfg)
     if llm is None:
-        warn("未配置 LLM，跳过 agent 侦察；可先 `bropp config` 查看 [review] 配置")
+        warn(T("adsearch.no_llm"))
         return
     target = _recon(query, llm, cfg)
     if target is None:
-        error("agent 侦察未能产出安装目标")
+        error(T("adsearch.no_target"))
         return
     _save_and_show(target)
 
 
 def build_recon_prompt(query: str) -> str:
-    """构造 agent 侦察的 system prompt（模板来自 skills/adsearch_recon.md）。"""
+    """Build the system prompt for agent recon (template from skills/adsearch_recon.md)."""
     known_text = json.dumps(KNOWN_SOURCES, ensure_ascii=False, indent=2)
     template = load_skill("adsearch_recon")
     return template.replace("{{QUERY}}", query).replace("{{KNOWN_SOURCES}}", known_text)
 
 
 def _recon(query: str, llm, cfg: dict) -> InstallTarget | None:
-    """agent 侦察：多步搜索/抓取，产出 InstallTarget。"""
+    """Agent recon: multi-step search/fetch, produces an InstallTarget."""
     tools = build_tools()
     system = build_recon_prompt(query)
     max_steps = int((cfg.get("agent") or {}).get("max_steps", 15))
     result = run_agent(llm, system, tools, max_steps=max_steps)
     if result.aborted:
-        error(f"agent 侦察中止：{result.answer}")
+        error(T("adsearch.aborted", answer=result.answer))
         return None
     try:
         data = json.loads(result.answer)
@@ -82,7 +83,7 @@ def _recon(query: str, llm, cfg: dict) -> InstallTarget | None:
 
 
 def _save_and_show(target: InstallTarget) -> None:
-    """落盘安装目标文档到缓存，并展示。"""
+    """Save the install target document to cache and display it."""
     target_dir = cache_home() / "targets"
     target_dir.mkdir(parents=True, exist_ok=True)
     path = target_dir / f"{target.name}.json"
@@ -90,17 +91,17 @@ def _save_and_show(target: InstallTarget) -> None:
         json.dumps(target.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8"
     )
 
-    phase("安装目标")
-    detail(f"名称 {target.name}")
-    detail(f"类型 {target.platform.value}")
-    detail(f"官网 {target.upstream or '（未定）'}")
-    detail(f"直链 {target.asset_url or '（未定）'}")
-    detail(f"版本 {target.version or '（未定）'}")
-    detail(f"依赖 {', '.join(target.deps_hint) if target.deps_hint else '（无）'}")
-    detail(f"更新策略 {target.update_strategy or '（未定）'}")
-    detail(f"已落盘 {path}")
-    # 下一步提示：有直链（asset_url 非空）可直接 adinstall 下载+装；无直链引导用户自行下载本地文件
+    phase(T("adsearch.target_title"))
+    detail(T("adsearch.name", value=target.name))
+    detail(T("adsearch.platform", value=target.platform.value))
+    detail(T("adsearch.upstream", value=target.upstream or T("adsearch.undetermined")))
+    detail(T("adsearch.asset_url", value=target.asset_url or T("adsearch.undetermined")))
+    detail(T("adsearch.version", value=target.version or T("adsearch.undetermined")))
+    detail(T("adsearch.deps", value=", ".join(target.deps_hint) if target.deps_hint else T("adsearch.none")))
+    detail(T("adsearch.update_strategy", value=target.update_strategy or T("adsearch.undetermined")))
+    detail(T("adsearch.saved", path=path))
+    # Next-step hint: with a direct link (non-empty asset_url) can directly adinstall download+install; without one guide the user to download a local file themselves
     if target.asset_url:
-        detail(f"下一步：`bropp adinstall {target.name}`（将自动下载并安装）")
+        detail(T("adsearch.next_direct", name=target.name))
     else:
-        detail(f"下一步：去官网下载得到本地文件后 `bropp adinstall /path/to/文件`")
+        detail(T("adsearch.next_manual"))

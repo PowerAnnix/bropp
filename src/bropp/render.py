@@ -1,11 +1,11 @@
-"""报告渲染：无框输出，仿 pacman 的标记风格。
+"""Report rendering: unboxed output in the pacman marker style.
 
-标记约定（与 pacman / makepkg 对齐）：
-- "::"        阶段/状态标题（粗体蓝）
-- "->"        操作细节/子项（列表类输出如 -Ss/-Qi 不用 ->）
-- "warning:"  警告（黄）
-- "error:"    错误（红）
-所有动态文本做转义，防 markup 注入。
+Marker convention (aligned with pacman / makepkg):
+- "::"        phase/status title (bold blue)
+- "->"        operation detail / sub-item (list output like -Ss/-Qi does not use ->)
+- "warning:"  warning (yellow)
+- "error:"    error (red)
+All dynamic text is escaped to prevent markup injection.
 """
 
 from __future__ import annotations
@@ -13,17 +13,9 @@ from __future__ import annotations
 from rich.console import Console
 from rich.markup import escape
 
-from .score import suggestion_label, suggestion_label_en
+from .i18n import T, channel_label
 
 console = Console()
-
-_CHANNEL_LABEL = {
-    "official": "官方仓库",
-    "flatpak": "Flatpak",
-    "aur": "AUR",
-    "converted": "转换包",
-    "built": "自编译",
-}
 
 _SEVERITY_COLOR = {
     "high": "red",
@@ -44,6 +36,11 @@ _SUGGESTION_COLOR = {
     "avoid": "red",
 }
 
+# The tag values come from checks/ (deterministic check identifiers) and are
+# intentionally kept as fixed Chinese identifiers (see checks/metadata.py and
+# checks/pkgbuild.py). So the color map keys are those literal Chinese tags,
+# NOT i18n-resolved strings — otherwise an English-language run would fail to
+# match the Chinese tag emitted by checks.
 _TAG_COLOR = {
     "孤儿": "yellow",
     "0票": "yellow",
@@ -55,17 +52,22 @@ _TAG_COLOR = {
 
 
 def _s(value: object) -> str:
-    """转义后返回字符串，防 markup 注入。"""
+    """Return an escaped string to prevent markup injection."""
     return escape(str(value))
 
 
+def _suggestion_label(s) -> str:
+    """Resolve a suggestion level to its label in the current language."""
+    return T(f"suggestion.{s.value}")
+
+
 def phase(msg: str) -> None:
-    """:: 阶段/状态标题（粗体蓝）。"""
+    """:: phase/status title (bold blue)."""
     console.print(f"[bold blue]::[/bold blue] {_s(msg)}")
 
 
 def detail(msg: str) -> None:
-    """-> 操作细节/子项。"""
+    """-> operation detail / sub-item."""
     console.print(f"  -> {_s(msg)}")
 
 
@@ -78,12 +80,12 @@ def error(msg: str) -> None:
 
 
 def render_inventory(items: list[dict]) -> None:
-    """渲染 AUR 包盘点结果（列表，仿 -Qm，无 ->）。"""
-    phase("AUR 包盘点（pacman -Qm）")
+    """Render the AUR package inventory (list, like -Qm, no ->)."""
+    phase(T("render.inventory_title"))
     for it in items:
         line = f"  [cyan]{_s(it['name'])}[/cyan] {_s(it['version'])}"
         if it["official"]:
-            line += "  [green]（官方仓库有同名包，可迁移）[/green]"
+            line += f"  [green]{T('render.migrate_hint')}[/green]"
         console.print(line)
 
 
@@ -93,22 +95,20 @@ def render_search(
     errors: dict[str, str] | None = None,
     max_rows: int = 50,
 ) -> None:
-    """渲染多源搜索结果（仿 -Ss，无 ->）。"""
+    """Render multi-source search results (like -Ss, no ->)."""
     errors = errors or {}
-    phase(f"搜索 {query}")
+    phase(T("render.search_title", query=query))
     for channel, items in groups.items():
-        label = _CHANNEL_LABEL.get(channel, channel)
-        console.print(f"\n[bold]{label}:[/bold]")
+        label = channel_label(channel)
+        console.print(f"\n[bold]{_s(label)}:[/bold]")
         if channel in errors:
-            warn(f"搜索失败：{errors[channel]}")
+            warn(T("render.search_failed", e=errors[channel]))
             continue
         if not items:
-            console.print("  [dim]（无结果）[/dim]")
+            console.print(f"  [dim]{T('render.no_result')}[/dim]")
             continue
         if channel == "aur" and any("score" in it for it in items):
-            console.print(
-                "  [dim]（评分为元数据层：votes/热度/孤儿/过时/新近领养，未含 PKGBUILD 与 AI 审查）[/dim]"
-            )
+            console.print(f"  [dim]{T('render.aur_score_note')}[/dim]")
         for it in items[:max_rows]:
             if channel == "official":
                 head = (
@@ -120,19 +120,19 @@ def render_search(
                     f"[magenta]aur[/magenta]/[cyan]{_s(it['name'])}[/cyan]"
                     f" {_s(it.get('version', ''))}"
                 )
-                # 人气段：[+票数 ~热度]
+                # popularity segment: [+votes ~popularity]
                 votes = it.get("votes", 0)
                 popularity = it.get("popularity", 0.0)
                 head += f" [dim][+{_s(votes)} ~{_s(f'{popularity:.2f}')}][/dim]"
-                # 安全段：[Recommended/Warning/Dangerous: score scores]
+                # safety segment: [Recommended/Warning/Dangerous: score scores]
                 score = it.get("score")
                 if score is not None:
                     scolor = _SUGGESTION_COLOR.get(score.suggestion.value, "yellow")
                     head += (
-                        f" [{scolor}]{suggestion_label_en(score.suggestion)}:"
-                        f" {score.score} scores[/{scolor}]"
+                        f" [{scolor}]{_suggestion_label(score.suggestion)}:"
+                        f" {score.score} {T('render.scores_unit')}[/{scolor}]"
                     )
-                # 标签段：[低票] [过时] [新近领养] ...
+                # tag segment: [low votes] [out-of-date] [recently adopted] ...
                 for f in it.get("findings", []):
                     tag = f.get("tag")
                     if tag:
@@ -145,15 +145,17 @@ def render_search(
             if desc:
                 console.print(f"      [dim]{_s(desc)}[/dim]")
         if len(items) > max_rows:
-            console.print(f"  [dim]...（仅显示前 {max_rows} 条，共 {len(items)} 条）[/dim]")
+            console.print(
+                f"  [dim]{T('render.more_rows', n=max_rows, total=len(items))}[/dim]"
+            )
 
 
 def _render_score(result, prefix: str = "  -> ") -> None:
-    """渲染综合评分与建议等级。"""
+    """Render the overall score and suggestion level."""
     color = _SUGGESTION_COLOR.get(result.suggestion.value, "yellow")
     console.print(
-        f"{prefix}评分 [{color}]{result.score}[/{color}]"
-        f" · 建议 [{color}]{_s(suggestion_label(result.suggestion))}[/{color}]"
+        f"{prefix}{T('render.score_label')} [{color}]{result.score}[/{color}]"
+        f" · {T('render.suggest_label')} [{color}]{_suggestion_label(result.suggestion)}[/{color}]"
     )
     for reason in result.reasons:
         console.print(f"      [dim]{_s(reason)}[/dim]")
@@ -166,45 +168,49 @@ def render_install_report(
     review,
     score=None,
 ) -> None:
-    """渲染安装审查报告（AUR 路径）。"""
-    phase(f"安装审查报告：{name}")
+    """Render the install review report (AUR path)."""
+    phase(T("render.install_report", name=name))
     if info:
-        maintainer = info.get("maintainer") or "（孤儿）"
+        maintainer = info.get("maintainer") or T("render.orphan")
         detail(
-            f"版本 {info.get('version', '')} | 维护者 {maintainer}"
-            f" | {info.get('votes', 0)} 票"
+            T(
+                "render.maintainer",
+                version=info.get("version", ""),
+                maintainer=maintainer,
+                votes=info.get("votes", 0),
+            )
         )
     console.print()
 
-    phase("确定性检查")
+    phase(T("render.deterministic"))
     if findings:
         for f in findings:
             color = _SEVERITY_COLOR.get(f.get("severity", "info"), "dim")
             console.print(f"  -> [{color}]{_s(f['message'])}[/{color}]")
     else:
-        console.print("  -> [green]未发现异常[/green]")
+        console.print(f"  -> [green]{T('render.no_anomaly')}[/green]")
     console.print()
 
-    phase("AI 审查")
+    phase(T("render.ai_review"))
     vcolor = _VERDICT_COLOR.get(review.verdict.value, "yellow")
     console.print(
         f"  -> [{vcolor}]{_s(review.verdict.value)}[/{vcolor}]"
-        f"（置信度 {review.confidence:.2f}）"
+        f"（{T('render.confidence', c=review.confidence)}）"
     )
     if review.summary:
         console.print(f"  -> {_s(review.summary)}")
 
     if score is not None:
         console.print()
-        phase("综合评分")
+        phase(T("render.overall_score"))
         _render_score(score)
 
 
 def render_status(records, installed_check) -> None:
-    """渲染状态库总览（按 source 分组，标出系统漂移）。"""
-    phase("状态库")
+    """Render the state store overview (grouped by source, marking system drift)."""
+    phase(T("render.state_title"))
     if not records:
-        console.print("  -> [dim]（空）[/dim]")
+        console.print(f"  -> [dim]{T('render.empty')}[/dim]")
         return
     groups: dict[str, list] = {}
     for r in records:
@@ -213,10 +219,10 @@ def render_status(records, installed_check) -> None:
         items = groups.get(source, [])
         if not items:
             continue
-        label = _CHANNEL_LABEL.get(source, source)
-        console.print(f"\n[bold]{label}:[/bold]（{len(items)}）")
+        label = channel_label(source)
+        console.print(f"\n[bold]{_s(label)}:[/bold]（{len(items)}）")
         for r in items:
-            mark = "" if installed_check(r) else "  [red]（系统已卸载）[/red]"
+            mark = "" if installed_check(r) else f"  [red]{T('render.uninstalled_mark')}[/red]"
             vcolor = _VERDICT_COLOR.get(r.verdict.value, "yellow")
             console.print(
                 f"  [cyan]{_s(r.name)}[/cyan] {_s(r.version)}"
@@ -225,44 +231,51 @@ def render_status(records, installed_check) -> None:
 
 
 def render_status_single(record, installed: bool) -> None:
-    """渲染单包详情。"""
-    phase(f"包详情：{record.name}")
-    detail(f"渠道 {record.source.value}（{record.source.tag}）")
-    detail(f"版本 {record.version}")
-    detail(f"结论 {record.verdict.value}")
-    detail(f"审查时间 {record.last_reviewed_at or '（未审查）'}")
-    detail(f"source_hash {record.source_hash[:16] if record.source_hash else '（无）'}")
+    """Render single-package detail."""
+    phase(T("render.pkg_detail", name=record.name))
+    detail(T("render.channel", source=record.source.value, tag=record.source.tag))
+    detail(T("render.version", version=record.version))
+    detail(T("render.verdict", verdict=record.verdict.value))
+    detail(T("render.reviewed_at", at=record.last_reviewed_at or T("render.not_reviewed")))
+    detail(T("render.source_hash", h=record.source_hash[:16] if record.source_hash else T("render.none")))
     if record.notes:
-        detail(f"备注 {record.notes}")
+        detail(T("render.notes", notes=record.notes))
     if not installed:
-        warn("系统里未安装（状态库记录可能过期）")
+        warn(T("render.not_installed"))
 
 
 def render_report(record) -> None:
-    """渲染某包的历史审查报告（当前结论 + 历史记录）。"""
-    phase(f"审查报告：{record.name}")
-    detail(f"渠道 {record.source.value}（{record.source.tag}）")
-    detail(f"版本 {record.version}")
+    """Render a package's review history (current verdict + history)."""
+    phase(T("render.report_title", name=record.name))
+    detail(T("render.channel", source=record.source.value, tag=record.source.tag))
+    detail(T("render.version", version=record.version))
     vcolor = _VERDICT_COLOR.get(record.verdict.value, "yellow")
-    detail(f"当前结论 [{vcolor}]{_s(record.verdict.value)}[/{vcolor}]")
+    detail(T("render.current_verdict", verdict=f"[{vcolor}]{_s(record.verdict.value)}[/{vcolor}]"))
     if record.score is not None:
-        detail(f"综合评分 {record.score} · 建议 {_s(suggestion_label(record.suggestion)) if record.suggestion else '（未评级）'}")
-    detail(f"最近审查 {record.last_reviewed_at or '（未审查）'}")
+        detail(
+            T(
+                "render.overall_score"
+            )
+            + f" {record.score} · "
+            + T("render.suggest_label")
+            + f" {_s(_suggestion_label(record.suggestion)) if record.suggestion else T('render.not_rated')}"
+        )
+    detail(T("render.recent_review", at=record.last_reviewed_at or T("render.not_reviewed")))
     if record.notes:
-        detail(f"备注 {record.notes}")
+        detail(T("render.notes", notes=record.notes))
 
     console.print()
-    phase("审查历史")
+    phase(T("render.history_title"))
     if not record.review_history:
-        console.print("  -> [dim]（无历史记录）[/dim]")
+        console.print(f"  -> [dim]{T('render.no_history')}[/dim]")
         return
     for h in reversed(record.review_history):
         v = str(h.get("verdict", "unknown"))
         vc = _VERDICT_COLOR.get(v, "yellow")
-        score = h.get("score")
         line = f"  -> {_s(h.get('at', ''))}  [{vc}]{_s(v)}[/{vc}]"
+        score = h.get("score")
         if score is not None:
-            line += f"  {score} 分"
+            line += f"  {T('render.points', n=score)}"
         console.print(line)
         summary = (h.get("summary") or "").strip()
         if summary:
@@ -270,14 +283,14 @@ def render_report(record) -> None:
 
 
 def render_update_summary(items: list[dict]) -> None:
-    """渲染 AUR 更新摘要。"""
-    phase("更新摘要")
+    """Render the AUR update summary."""
+    phase(T("render.update_summary"))
     for it in items:
         r = it["record"]
         cur = it["info"]
         review = it["review"]
         if review is None:
-            note = "  [dim]（PKGBUILD 未变，无需复审）[/dim]"
+            note = f"  [dim]{T('render.pkgbuild_unchanged')}[/dim]"
         else:
             vcolor = _VERDICT_COLOR.get(review.verdict.value, "yellow")
             note = f"  [{vcolor}]{_s(review.verdict.value)}[/{vcolor}]（{review.confidence:.2f}）"

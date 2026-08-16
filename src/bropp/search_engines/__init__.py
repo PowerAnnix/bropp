@@ -1,13 +1,13 @@
-"""搜索引擎插件包：单个文件 = 一个引擎，可自由增删。
+"""Search engine plugin package: one file = one engine, freely add/remove.
 
-约定（每个引擎文件需暴露）：
-- ENGINE_NAME：唯一引擎名（str）；
-- search(query, page=1, timeout=None)：发起搜索，返回 [{title, url, content, engine}, ...]。
+Conventions (each engine file must expose):
+- ENGINE_NAME: unique engine name (str);
+- search(query, page=1, timeout=None): start a search, return [{title, url, content, engine}, ...].
 
-自动发现：扫描本包内所有 `.py` 模块，收集有 ENGINE_NAME + search 的引擎，
-无需在别处注册。新增引擎 = 丢一个文件进来；删除引擎 = 删掉文件。
+Auto-discovery: scan all `.py` modules in this package, collect engines that have ENGINE_NAME + search,
+no need to register elsewhere. Adding an engine = drop in a file; removing an engine = delete the file.
 
-discover() 返回 {engine_name: module}，供 websearch.py 聚合调用。
+discover() returns {engine_name: module}, for websearch.py to aggregate.
 """
 
 from __future__ import annotations
@@ -18,9 +18,9 @@ from types import ModuleType
 
 
 def discover() -> dict[str, ModuleType]:
-    """自动发现本包内所有引擎模块，返回 {ENGINE_NAME: module}。
+    """Auto-discover all engine modules in this package, return {ENGINE_NAME: module}.
 
-    跳过 __init__ 与没有 ENGINE_NAME/search 的模块（如公共工具模块）。
+    Skip __init__ and modules without ENGINE_NAME/search (e.g. common utility modules).
     """
     engines: dict[str, ModuleType] = {}
     package = __name__

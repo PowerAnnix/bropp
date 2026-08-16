@@ -1,11 +1,11 @@
-"""必应搜索引擎插件。
+"""Bing search engine plugin.
 
-引擎插件约定（单个文件 = 一个引擎，放在 search_engines/ 目录，可自由增删）：
-- ENGINE_NAME：唯一引擎名；
-- search(query, page, timeout)：发起搜索，返回 [{title, url, content, engine}, ...]；
-- parse(...)：解析响应为统一结果（纯函数，供测试）。
+Engine plugin conventions (one file = one engine, placed in the search_engines/ directory, freely add/remove):
+- ENGINE_NAME: unique engine name;
+- search(query, page, timeout): start a search, return [{title, url, content, engine}, ...];
+- parse(...): parse the response into a unified result (pure function, for testing).
 
-必应用 `format=rss` 返回 RSS（XML），标准库解析，零额外依赖。
+Bing uses `format=rss` to return RSS (XML), parsed by the standard library with zero extra dependencies.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ _HEADERS = {
 
 
 def parse_bing(xml_text: str) -> list[dict]:
-    """解析必应 RSS 响应，返回 [{title, url, content, engine}]。"""
+    """Parse a Bing RSS response, return [{title, url, content, engine}]."""
     results: list[dict] = []
     try:
         root = ET.fromstring(xml_text)

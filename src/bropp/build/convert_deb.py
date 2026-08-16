@@ -1,11 +1,12 @@
-"""convert-deb 流水线：把 .deb 包转成 pacman 包并安装。
+"""convert-deb pipeline: convert a .deb package into a pacman package and install it.
 
-deb→arch 是机械活：`ar x` + `tar xf` 解包 → 从 control 确定性提取
-包名/版本/描述/依赖 → 生成 `.BROPBUILD`（与 PKGBUILD 同构）→ `makepkg -p`。
-LLM 只用在「deb 依赖名 → Arch 包名」的映射（并须经 pacman 核对）。
+deb→arch is mechanical work: `ar x` + `tar xf` unpack → deterministically extract
+package name/version/description/dependencies from control → generate
+`.BROPBUILD` (isomorphic to PKGBUILD) → `makepkg -p`. The LLM is used only for
+the "deb dependency name → Arch package name" mapping (and must be verified via pacman).
 
-纯函数（parse_control / parse_depends_field / builtin_map / split_deb_version /
-render_bropbuild）无副作用、可单测；run() 是编排层。
+Pure functions (parse_control / parse_depends_field / builtin_map / split_deb_version /
+render_bropbuild) have no side effects and are unit-testable; run() is the orchestration layer.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from pathlib import Path
 
 from ..config import load
 from ..execute import confirm, run_live
+from ..i18n import T
 from ..llm import llm_from_config
 from ..models import PackageRecord, Source
 from ..paths import BROPBUILD, cache_home
@@ -30,7 +32,7 @@ from ..util import run
 
 
 def parse_control(text: str) -> dict[str, str]:
-    """解析 Debian control 文件，返回 {字段: 值}（续行合并）。"""
+    """Parse a Debian control file, returning {field: value} (continuation lines merged)."""
     fields: dict[str, str] = {}
     current: str | None = None
     for line in text.splitlines():
@@ -45,22 +47,22 @@ def parse_control(text: str) -> dict[str, str]:
 
 
 def parse_depends_field(text: str) -> list[str]:
-    """解析 Depends 字段，返回纯净包名（去版本约束、去架构限定、去重）。
+    """Parse the Depends field, returning clean package names (version constraints removed, arch qualifiers removed, deduplicated).
 
     `libc6 (>= 2.34), libssl3, foo | bar` → ["libc6", "libssl3", "foo"]
-    「|」或关系取第一项（简化）。
+    For the "|" (or) relationship, take the first item (simplified).
     """
     names: list[str] = []
     for item in text.split(","):
         item = item.split("|")[0].strip()
-        item = re.sub(r"\([^)]*\)", "", item).strip()  # 去版本约束
-        item = item.split(":")[0].strip()              # 去架构限定（foo:any）
+        item = re.sub(r"\([^)]*\)", "", item).strip()  # strip version constraint
+        item = item.split(":")[0].strip()              # strip arch qualifier (foo:any)
         if item and item not in names:
             names.append(item)
     return names
 
 
-# 常见 deb 依赖名 → Arch 包名（确定性映射，覆盖高频项；其余交给 LLM + pacman 核对）
+# Common deb dependency name → Arch package name (deterministic mapping covering high-frequency entries; the rest go to LLM + pacman verification)
 _DEB_TO_ARCH: dict[str, str] = {
     "libc6": "glibc",
     "libssl3": "openssl",
@@ -84,12 +86,12 @@ _DEB_TO_ARCH: dict[str, str] = {
 
 
 def builtin_map(deps: list[str]) -> dict[str, str]:
-    """用内置表确定性映射，返回 {deb 名: arch 名}（只含命中的）。"""
+    """Map deterministically using the built-in table, returning {deb name: arch name} (only hits included)."""
     return {d: a for d in deps if (a := _DEB_TO_ARCH.get(d))}
 
 
 def _llm_map_deps(llm, deps: list[str]) -> dict[str, str]:
-    """用 LLM 批量映射未命中的依赖，返回 {deb 名: arch 名}（解析失败/为空则跳过）。"""
+    """Map unmatched dependencies in batch using the LLM, returning {deb name: arch name} (skipped on parse failure/empty)."""
     system = load_skill("map_deps")
     user = (
         "以下 Debian 依赖名，请映射到对应的 Arch 包名（pacman 包名）。\n"
@@ -98,7 +100,7 @@ def _llm_map_deps(llm, deps: list[str]) -> dict[str, str]:
     try:
         out = llm.complete(system, user)
     except Exception as e:
-        warn(f"依赖映射 LLM 调用失败：{e}")
+        warn(T("convert.deb_dep_map_failed", e=e))
         return {}
     from ..agent import parse_agent_output
 
@@ -112,10 +114,10 @@ def _llm_map_deps(llm, deps: list[str]) -> dict[str, str]:
 
 
 def split_deb_version(v: str) -> tuple[str | None, str, str]:
-    """拆分 deb 版本 `[epoch:]pkgver[-pkgrel]`，返回 (epoch, pkgver, pkgrel)。
+    """Split a deb version `[epoch:]pkgver[-pkgrel]`, returning (epoch, pkgver, pkgrel).
 
-    `1:2.0-1` → ("1", "2.0", "1")；`2.0-1` → (None, "2.0", "1")；`2.0` → (None, "2.0", "1")。
-    pkgrel 缺失时默认 "1"。
+    `1:2.0-1` → ("1", "2.0", "1"); `2.0-1` → (None, "2.0", "1"); `2.0` → (None, "2.0", "1").
+    Default pkgrel to "1" when missing.
     """
     epoch = None
     rest = v
@@ -126,7 +128,7 @@ def split_deb_version(v: str) -> tuple[str | None, str, str]:
 
 
 def _sanitize_pkgver(v: str) -> str:
-    """把 pkgver 中的非法字符（makepkg 不允许 - : / 空格 ~）替换为 `_`。"""
+    """Replace illegal characters in pkgver (makepkg forbids - : / space ~) with `_`."""
     return re.sub(r"[^a-zA-Z0-9._+]", "_", v)
 
 
@@ -138,7 +140,7 @@ def render_bropbuild(
     deb_filename: str,
     arch: str = "x86_64",
 ) -> str:
-    """生成 .BROPBUILD 文本（与 PKGBUILD 同构，用 `makepkg -p .BROPBUILD` 执行）。"""
+    """Generate .BROPBUILD text (isomorphic to PKGBUILD, executed via `makepkg -p .BROPBUILD`)."""
     epoch, pkgver, pkgrel = split_deb_version(version)
     pkgver = _sanitize_pkgver(pkgver)
     desc = desc.replace('"', "'").replace("\n", " ")
@@ -154,9 +156,9 @@ def render_bropbuild(
         f'pkgdesc="{desc}"',
         f"arch=('{arch}')",
         f"depends=({deps_str})",
-        "options=(!strip)",  # 二进制包，不 strip
+        "options=(!strip)",  # binary package, don't strip
         f'source=("{deb_filename}")',
-        "sha256sums=('SKIP')",  # 本地二进制，不校验（审查不必要，闸门兜底）
+        "sha256sums=('SKIP')",  # local binary, not verified (review unnecessary, the gate is the backstop)
         "",
         "package() {",
         f'    ar x "${{srcdir}}/{deb_filename}"',
@@ -167,7 +169,7 @@ def render_bropbuild(
 
 
 def read_deb_control(deb_path: Path) -> dict[str, str]:
-    """解包 deb 读 control（只用 ar/tar，不解 data.tar），返回解析字段；失败返回空 dict。"""
+    """Unpack a deb and read its control (using only ar/tar, without unpacking data.tar), returning parsed fields; return an empty dict on failure."""
     with tempfile.TemporaryDirectory() as tmp:
         lst = run(["ar", "t", str(deb_path)])
         members = [m.strip() for m in lst.stdout.splitlines()] if lst.ok else []
@@ -186,23 +188,23 @@ def read_deb_control(deb_path: Path) -> dict[str, str]:
 
 
 def run_pipeline(target) -> None:
-    """convert-deb 完整流水线：解包 → 依赖映射 → 生成 .BROPBUILD → 确认 → makepkg → 记状态库。"""
+    """convert-deb full pipeline: unpack → dependency mapping → generate .BROPBUILD → confirm → makepkg → record to state store."""
     cfg = load()
     deb_path = Path(target.asset_url)
     if not deb_path.is_file():
-        error(f"deb 文件不存在：{deb_path}")
+        error(T("convert.deb_not_found", path=deb_path))
         return
 
-    phase(f"转换 deb 包：{deb_path.name}")
+    phase(T("convert.deb_title", name=deb_path.name))
     meta = read_deb_control(deb_path)
     if not meta.get("Package"):
-        error("无法读取 deb 包的 control 元数据")
+        error(T("convert.deb_no_control"))
         return
     name = meta["Package"].lower()
     version = meta.get("Version", "1.0")
     desc = (meta.get("Description", "") or "").split("\n")[0]
 
-    # 依赖映射：内置表 → LLM（未命中）→ pacman 核对
+    # Dependency mapping: built-in table → LLM (for misses) → pacman verification
     deps = parse_depends_field(meta.get("Depends", ""))
     mapped = builtin_map(deps)
     remaining = [d for d in deps if d not in mapped]
@@ -219,7 +221,7 @@ def run_pipeline(target) -> None:
         else:
             unmapped.append(d)
 
-    # 生成 .BROPBUILD（deb 拷贝到包缓存目录，makepkg 的 source 在 startdir 找）
+    # Generate .BROPBUILD (copy the deb into the package cache dir; makepkg looks for source in startdir)
     workdir = cache_home() / name
     workdir.mkdir(parents=True, exist_ok=True)
     deb_filename = f"{name}.deb"
@@ -228,22 +230,22 @@ def run_pipeline(target) -> None:
         render_bropbuild(name, version, desc, final_deps, deb_filename), encoding="utf-8"
     )
 
-    # 展示 + 确认闸门（二进制不审查，只警告）
-    detail(f"包名 {name} · 版本 {version}")
-    detail(f"依赖（映射后） {' '.join(final_deps) if final_deps else '（无）'}")
+    # Display + confirm gate (binaries are not reviewed, only warned)
+    detail(T("convert.pkg_version", name=name, version=version))
+    detail(T("convert.deps_mapped", deps=" ".join(final_deps) if final_deps else T("convert.none")))
     if unmapped:
-        warn(f"以下依赖未能映射到 Arch 包，请人工检查：{', '.join(unmapped)}")
-    warn("该包来自第三方二进制（deb），未做内容审查，安装存在风险，请自行确认来源可信")
-    detail(f"构建脚本：{workdir / BROPBUILD}")
+        warn(T("convert.deps_unmapped", deps=", ".join(unmapped)))
+    warn(T("convert.third_party_deb_warn"))
+    detail(T("convert.build_script", path=workdir / BROPBUILD))
 
-    if not confirm("确认安装？"):
-        warn("已取消")
+    if not confirm(T("common.confirm_install")):
+        warn(T("common.cancelled"))
         return
 
     build_timeout = (cfg.get("build") or {}).get("timeout", 1800.0)
     rc = run_live(["makepkg", "-p", BROPBUILD, "-si"], cwd=workdir, timeout=build_timeout)
     if rc != 0:
-        error(f"makepkg 失败（返回码 {rc}）")
+        error(T("convert.makepkg_failed", rc=rc))
         return
 
     StateStore().upsert(
@@ -255,5 +257,5 @@ def run_pipeline(target) -> None:
             last_reviewed_at=time.strftime("%Y-%m-%d %H:%M:%S"),
         )
     )
-    phase(f"已安装 {name}")
-    detail("已写入状态库")
+    phase(T("install.done", name=name))
+    detail(T("install.state_saved"))

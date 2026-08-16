@@ -1,7 +1,8 @@
-"""配置读取。
+"""Config loading.
 
-从 ~/.config/bropp/config.toml 读取配置；以 settings.py 的 schema 为默认值，
-用户配置与默认值深合并。所有可配置项的定义见 settings.py。
+Reads config from ~/.config/bropp/config.toml; uses the settings.py schema as
+defaults and deep-merges user config over the defaults. All configurable items
+are defined in settings.py.
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ def config_path() -> Path:
 
 
 def _deep_merge(base: dict, override: dict) -> dict:
-    """深合并：嵌套 dict 逐层覆盖，避免浅合并丢失默认子键。"""
+    """Deep merge: nested dicts are merged layer by layer so defaults are not lost."""
     result = dict(base)
     for key, value in override.items():
         if isinstance(value, dict) and isinstance(result.get(key), dict):
@@ -32,7 +33,7 @@ def _deep_merge(base: dict, override: dict) -> dict:
 
 
 def load() -> dict:
-    """加载配置：默认值（schema）与用户配置深合并。"""
+    """Load config: deep-merge defaults (schema) with user config."""
     path = config_path()
     if not path.exists():
         return defaults()

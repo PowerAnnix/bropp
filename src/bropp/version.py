@@ -1,8 +1,8 @@
-"""Arch 风格版本比较（vercmp 的简化纯 Python 实现）。
+"""Arch-style version comparison (a simplified pure-Python implementation of vercmp).
 
-用于判断 AUR 包「是否有新版」——不能用字符串 `!=`，因为 `1.0-10` 与 `1.0-9`
-按字典序会判错。这里实现 epoch / pkgver / pkgrel 三段的比较，覆盖 AUR 绝大多数
-版本格式（`[epoch:]pkgver[-pkgrel]`）。极端格式可能有偏差，属「必要」程度的简化实现。
+Used to judge whether an AUR package "has a new version" — string `!=` cannot be used, because `1.0-10` vs `1.0-9`
+would be misjudged under lexicographic order. Here epoch / pkgver / pkgrel three-segment comparison is implemented, covering the vast majority of AUR
+version formats (`[epoch:]pkgver[-pkgrel]`). Extreme formats may have deviations, which is a "necessary" degree of simplification.
 """
 
 from __future__ import annotations
@@ -11,11 +11,11 @@ import re
 
 
 def _rpmvercmp(a: str, b: str) -> int:
-    """简化 rpmvercmp：把版本串按「数字段 / 非数字段」切分后逐段比较。
+    """Simplified rpmvercmp: split a version string into "numeric / non-numeric segments" and compare segment by segment.
 
-    - 数字段按数值比较（`10` > `9`）；
-    - 非数字段按字典序比较；
-    - 一段完全相同但另一端还有内容时，更长者更大（`1.0rc1` > `1.0`）。
+    - numeric segments compared by numeric value (`10` > `9`);
+    - non-numeric segments compared lexicographically;
+    - when one segment is fully identical but the other still has content, the longer one is greater (`1.0rc1` > `1.0`).
     """
     def _segs(s: str) -> list[str]:
         return re.findall(r"\d+|\D+", s)
@@ -35,7 +35,7 @@ def _rpmvercmp(a: str, b: str) -> int:
 
 
 def _split_epoch(s: str) -> tuple[int, str]:
-    """拆出 epoch（`1:2.0` 的 `1`）；无 epoch 视为 0。"""
+    """Split out the epoch (the `1` of `1:2.0`); no epoch is treated as 0."""
     if ":" in s:
         head, rest = s.split(":", 1)
         try:
@@ -46,9 +46,9 @@ def _split_epoch(s: str) -> tuple[int, str]:
 
 
 def _split_rel(s: str) -> tuple[str, str | None]:
-    """拆出 pkgrel：以最后一个 `-` 分隔，且其后必须是纯数字（可带小数点）。
+    """Split out pkgrel: split on the last `-`, and what follows must be pure digits (may have a decimal point).
 
-    `1.0-1` → ("1.0", "1")；`1.0-rc1` → ("1.0-rc1", None)（rc1 不是 pkgrel）。
+    `1.0-1` → ("1.0", "1"); `1.0-rc1` → ("1.0-rc1", None) (rc1 is not a pkgrel).
     """
     if "-" in s:
         head, tail = s.rsplit("-", 1)
@@ -58,7 +58,7 @@ def _split_rel(s: str) -> tuple[str, str | None]:
 
 
 def vercmp(a: str, b: str) -> int:
-    """Arch 风格版本比较，返回 -1（a<b）/ 0（相等）/ 1（a>b）。"""
+    """Arch-style version comparison, returns -1 (a<b) / 0 (equal) / 1 (a>b)."""
     ea, a = _split_epoch(a)
     eb, b = _split_epoch(b)
     if ea != eb:
@@ -74,7 +74,7 @@ def vercmp(a: str, b: str) -> int:
     if ra is not None and rb is not None:
         return _rpmvercmp(ra, rb)
     if ra is None and rb is not None:
-        return -1  # 有 pkgrel 的更新（1.0-1 > 1.0）
+        return -1  # one with a pkgrel is newer (1.0-1 > 1.0)
     if ra is not None and rb is None:
         return 1
     return 0

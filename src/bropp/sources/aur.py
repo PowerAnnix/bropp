@@ -1,7 +1,8 @@
-"""AUR 渠道：识别外来包（pacman -Qm）。
+"""AUR channel: identify foreign packages (pacman -Qm).
 
-AUR 是 pacman 的"外来包"来源之一，但 pacman 只知道它们是外来包，
-不知道具体从哪来——这正是 bropp 要补上的溯源信息。
+AUR is one of pacman's "foreign package" sources, but pacman only knows they are
+foreign packages, not where they specifically come from — this is exactly the
+provenance information bropp fills in.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from ..util import run
 
 
 def parse_qm(stdout: str) -> list[tuple[str, str]]:
-    """解析 `pacman -Qm` 的输出，返回 [(name, version), ...]。"""
+    """Parse `pacman -Qm` output, returning [(name, version), ...]."""
     packages: list[tuple[str, str]] = []
     for line in stdout.splitlines():
         line = line.strip()
@@ -26,7 +27,7 @@ def parse_qm(stdout: str) -> list[tuple[str, str]]:
 
 
 def foreign_packages() -> list[tuple[str, str]]:
-    """列出所有外来（AUR / 手动安装）包。"""
+    """List all foreign (AUR / manually installed) packages."""
     result = run(["pacman", "-Qm"])
     if not result.ok:
         return []
@@ -34,7 +35,7 @@ def foreign_packages() -> list[tuple[str, str]]:
 
 
 def parse_aur_search(data: dict) -> list[dict]:
-    """解析 AUR RPC 搜索结果，返回统一结构的候选列表。"""
+    """Parse AUR RPC search results, returning a candidate list with a unified structure."""
     results: list[dict] = []
     for r in data.get("results", []):
         results.append(
@@ -54,7 +55,7 @@ def parse_aur_search(data: dict) -> list[dict]:
 
 
 def search(term: str, timeout: float | None = None) -> list[dict]:
-    """通过 AUR RPC 按关键词搜索；网络/协议错误会抛出异常（由调用方区分失败与无结果）。"""
+    """Search AUR RPC by keyword; network/protocol errors raise an exception (the caller distinguishes failure from no results)."""
     with make_client(timeout=timeout) as client:
         resp = client.get(
             "https://aur.archlinux.org/rpc/",
@@ -65,7 +66,7 @@ def search(term: str, timeout: float | None = None) -> list[dict]:
 
 
 def parse_aur_info(data: dict) -> dict | None:
-    """解析 AUR RPC info 结果；无结果返回 None。"""
+    """Parse AUR RPC info result; return None if there is no result."""
     results = data.get("results", [])
     if not results:
         return None
@@ -86,7 +87,7 @@ def parse_aur_info(data: dict) -> dict | None:
 
 
 def info(name: str, timeout: float | None = None) -> dict | None:
-    """精确查询某个 AUR 包；不存在返回 None，网络/协议错误抛异常。"""
+    """Query a specific AUR package precisely; return None if it does not exist, raise on network/protocol errors."""
     with make_client(timeout=timeout) as client:
         resp = client.get(
             "https://aur.archlinux.org/rpc/",
@@ -97,7 +98,7 @@ def info(name: str, timeout: float | None = None) -> dict | None:
 
 
 def parse_aur_info_batch(data: dict) -> dict[str, dict]:
-    """解析批量 info 结果，返回 {name: info}。"""
+    """Parse batch info results, returning {name: info}."""
     result: dict[str, dict] = {}
     for r in data.get("results", []):
         info = parse_aur_info({"results": [r]})
@@ -107,7 +108,7 @@ def parse_aur_info_batch(data: dict) -> dict[str, dict]:
 
 
 def info_batch(names: list[str], timeout: float | None = None) -> dict[str, dict]:
-    """批量精确查询 AUR 包，返回 {name: info}；网络/协议错误抛异常。"""
+    """Batch-query AUR packages precisely, returning {name: info}; raise on network/protocol errors."""
     if not names:
         return {}
     with make_client(timeout=timeout) as client:
@@ -125,15 +126,16 @@ def fetch_repo(
     dest: Path,
     env: dict[str, str] | None = None,
 ) -> tuple[bool, str]:
-    """拉取 AUR 包仓库到 dest，优先增量。返回 (是否成功, 失败简述)。
+    """Fetch the AUR package repository into dest, preferring incremental update. Return (success, brief failure description).
 
-    - dest 已是 git 仓库 → `git pull --ff-only` 增量更新，复用本地缓存；
-    - 否则（首次 / pull 失败，如上游 force-push 导致非 fast-forward、仓库损坏）
-      → 删除后全量 `git clone` 兜底。
+    - dest is already a git repo → `git pull --ff-only` incremental update, reusing the local cache;
+    - otherwise (first time / pull failed, e.g. upstream force-push caused a non-fast-forward or the repo is corrupted)
+      → delete and fall back to a full `git clone`.
 
-    增量不仅省时省流量、少打 AUR，`--ff-only` 遇到 force-push 会失败并退化为
-    clone，天然能拿到被 force-push 后的最新状态（而非在旧历史上原地打转）。
-    env 传子进程环境变量（如代理）；调用方用返回的错误简述做提示。
+    Incremental updates not only save time, bandwidth, and AUR hits; `--ff-only` fails
+    on a force-push and degrades to clone, naturally getting the latest state after the
+    force-push (rather than spinning in place on the old history).
+    env passes subprocess environment variables (e.g. proxy); the caller uses the returned brief failure description for hints.
     """
     if dest.exists() and (dest / ".git").exists():
         pull = run(["git", "-C", str(dest), "pull", "--ff-only"], env=env)

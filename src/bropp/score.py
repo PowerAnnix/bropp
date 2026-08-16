@@ -1,14 +1,17 @@
-"""AUR 综合评分：整合确定性检查 + 元数据信号 + AI 审查，产出综合信任分与建议等级。
+"""AUR aggregate scoring: combine deterministic checks + metadata signals + AI review
+into an overall trust score and a suggestion level.
 
-评分原则（可预测 > 花哨）：
-- 基准 100 分；
-- 确定性检查 / 元数据 findings 按 severity 减分（high/-30、medium/-15、low/-5）；
-- 人气（votes / popularity）适度加分；
-- AI 审查结论**只做减分**（suspicious/-30），safe/unknown 不变——AI 说"安全"
-  不代表可信（有误报、也有提示注入风险），不能靠它加分，只能靠它报红旗；
-- 综合分映射到建议等级：recommend（推荐）/ caution（谨慎）/ avoid（不建议）。
+Scoring principles (predictable over fancy):
+- Baseline of 100 points;
+- deterministic-check / metadata findings deduct by severity (high/-30, medium/-15, low/-5);
+- popularity (votes / popularity) adds a modest bonus;
+- the AI review verdict **only deducts** (suspicious/-30), safe/unknown leave the score
+  unchanged — an AI "safe" verdict is not trustworthy (both false positives and prompt
+  injection risks exist), so it can never add points, only raise a red flag;
+- the aggregate score maps to a suggestion level: recommend / caution / avoid.
 
-评分是"给用户有依据的建议"，不是替用户做主——最终动作仍由用户确认。
+The score is "an evidence-based suggestion for the user", not a decision made on the
+user's behalf — the final action is always confirmed by the user.
 """
 
 from __future__ import annotations
@@ -16,22 +19,24 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from .models import Suggestion, Verdict
+from .i18n import T
 
-# findings severity → 减分
+# findings severity -> deduction
 _SEVERITY_PENALTY = {"high": 30, "medium": 15, "low": 5, "info": 0}
 
-# 人气加分（votes / popularity）
-_VOTES_BONUS = ((50, 10), (10, 5))       # 票数阈值 → 加分
-_POPULARITY_BONUS = ((2.0, 5), (0.5, 3))  # 热度阈值 → 加分
+# popularity bonus (votes / popularity)
+_VOTES_BONUS = ((50, 10), (10, 5))        # vote threshold -> bonus
+_POPULARITY_BONUS = ((2.0, 5), (0.5, 3))  # popularity threshold -> bonus
 
-# AI 审查结论 → 加减分（只减不加：safe/unknown 均为 0，见模块 docstring）
+# AI review verdict -> delta (deduct only: safe/unknown are both 0, see module docstring)
 _AI_BONUS = {
     Verdict.SAFE: 0,
     Verdict.SUSPICIOUS: -30,
     Verdict.UNKNOWN: 0,
 }
 
-# 建议等级阈值（闭区间，默认值；可通过配置 score.recommend_min / score.caution_min 调整）
+# suggestion-level thresholds (inclusive; defaults, overridable via
+# config score.recommend_min / score.caution_min)
 DEFAULT_RECOMMEND_MIN = 75
 DEFAULT_CAUTION_MIN = 45
 
@@ -41,30 +46,24 @@ _SUGGESTION_LABEL = {
     Suggestion.AVOID: "不建议",
 }
 
-_SUGGESTION_LABEL_EN = {
-    Suggestion.RECOMMEND: "Recommended",
-    Suggestion.CAUTION: "Warning",
-    Suggestion.AVOID: "Dangerous",
-}
-
 
 def suggestion_label(s: Suggestion) -> str:
-    """建议等级的中文标签。"""
+    """Chinese label of a suggestion level.
+
+    Kept for backward compatibility and tests (test_score.py asserts the Chinese
+    labels). The i18n-aware path goes through ``i18n.T("suggestion.<value>")``
+    in render.py instead.
+    """
     return _SUGGESTION_LABEL.get(s, s.value)
-
-
-def suggestion_label_en(s: Suggestion) -> str:
-    """建议等级的英文标签（搜索列表用）。"""
-    return _SUGGESTION_LABEL_EN.get(s, s.value)
 
 
 @dataclass
 class ScoreResult:
-    """一次综合评分的结果。"""
+    """The result of one aggregate scoring run."""
 
     score: int                        # 0-100
-    suggestion: Suggestion             # 建议等级
-    reasons: list[str] = field(default_factory=list)  # 关键加减分理由
+    suggestion: Suggestion             # suggestion level
+    reasons: list[str] = field(default_factory=list)  # key score deltas
 
 
 def compute_score(
@@ -74,18 +73,19 @@ def compute_score(
     recommend_min: int = DEFAULT_RECOMMEND_MIN,
     caution_min: int = DEFAULT_CAUTION_MIN,
 ) -> ScoreResult:
-    """把三层信号合成综合信任分与建议等级（纯函数，便于测试）。
+    """Fuse three signal layers into an overall trust score and suggestion level
+    (pure function, easy to test).
 
-    参数：
-    - findings：checks.run_all 的产出，[{"severity", "message"}, ...]
-    - info：AUR 元数据（含 votes/popularity 等）
-    - review：ReviewResult 或 None（AI 审查结论，可能未配置）
-    - recommend_min / caution_min：建议等级分界（可由配置覆盖）
+    Args:
+        findings: output of checks.run_all, [{"severity", "message"}, ...]
+        info: AUR metadata (contains votes/popularity etc.)
+        review: ReviewResult or None (AI review verdict, may be unconfigured)
+        recommend_min / caution_min: suggestion-level cutoffs (config-overridable)
     """
     score = 100
     reasons: list[str] = []
 
-    # 1. 确定性检查 + 元数据 findings 减分
+    # 1. deterministic checks + metadata findings deduct
     for f in findings or []:
         sev = f.get("severity", "info")
         penalty = _SEVERITY_PENALTY.get(sev, 0)
@@ -97,24 +97,24 @@ def compute_score(
     votes = int(info.get("votes") or 0)
     popularity = float(info.get("popularity") or 0.0)
 
-    # 2. 人气加分
+    # 2. popularity bonus
     for threshold, bonus in _VOTES_BONUS:
         if votes >= threshold:
             score += bonus
-            reasons.append(f"[+{bonus}] {votes} 票")
+            reasons.append(T("score.votes_bonus", bonus=bonus, votes=votes))
             break
     for threshold, bonus in _POPULARITY_BONUS:
         if popularity >= threshold:
             score += bonus
-            reasons.append(f"[+{bonus}] 热度 {popularity:.1f}")
+            reasons.append(T("score.popularity_bonus", bonus=bonus, popularity=popularity))
             break
 
-    # 3. AI 审查结论（只减分：suspicious 才动分，safe/unknown 不变）
+    # 3. AI review verdict (deduct only: only suspicious moves the score)
     if review is not None:
         delta = _AI_BONUS.get(review.verdict, 0)
         if delta < 0:
             score += delta
-            reasons.append(f"[{delta}] AI 审查：可疑")
+            reasons.append(T("score.ai_suspicious", delta=delta))
 
     score = max(0, min(100, score))
 
@@ -134,7 +134,7 @@ def compute_score_from_config(
     review=None,
     cfg: dict | None = None,
 ) -> ScoreResult:
-    """从配置读阈值并评分（命令层便捷入口）。"""
+    """Read thresholds from config and score (command-layer convenience entry)."""
     from .config import load
 
     cfg = cfg if cfg is not None else load()

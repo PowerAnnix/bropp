@@ -1,8 +1,9 @@
-"""Flatpak 渠道。
+"""Flatpak channel.
 
-Flatpak 的命名是反向域名（如 com.obsproject.Studio），与 Arch 包名不一致，
-所以"同名替换"的判定比官方仓库复杂，这里先只判断 flatpak 是否可用，
-具体的 Flatpak 候选匹配放到 search 命令里实现。
+Flatpak names are reverse domain names (e.g. com.obsproject.Studio), which differ
+from Arch package names, so the "same-name replacement" determination is more
+complex than for the official repositories. Here we only check whether flatpak is
+available; the concrete Flatpak candidate matching is implemented in the search command.
 """
 
 from __future__ import annotations
@@ -13,12 +14,12 @@ from ..util import run
 
 
 def installed() -> bool:
-    """flatpak 是否已安装可用。"""
+    """Return whether flatpak is installed and usable."""
     return run(["flatpak", "--version"]).ok
 
 
 def installed_apps() -> list[str]:
-    """已安装的 flatpak 应用 ID 列表。"""
+    """Return the list of installed flatpak application IDs."""
     if not installed():
         return []
     result = run(["flatpak", "list", "--app", "--columns=application"])
@@ -28,13 +29,13 @@ def installed_apps() -> list[str]:
 
 
 def app_version(appid: str) -> str:
-    """返回已安装 flatpak 应用的版本；失败返回空。"""
+    """Return the version of an installed flatpak application; return empty on failure."""
     result = run(["flatpak", "info", "--show-version", appid])
     return result.stdout.strip() if result.ok else ""
 
 
 def parse_flatpak_search(stdout: str) -> list[dict]:
-    """解析 `flatpak search --columns=application,description` 输出（制表符分隔）。"""
+    """Parse `flatpak search --columns=application,description` output (tab-separated)."""
     results: list[dict] = []
     seen: set[str] = set()
     for line in stdout.splitlines():
@@ -49,7 +50,7 @@ def parse_flatpak_search(stdout: str) -> list[dict]:
 
 
 def search(term: str) -> list[dict]:
-    """通过 flatpak 搜索 Flathub。"""
+    """Search Flathub via flatpak."""
     if not installed():
         return []
     timeout = (load().get("network") or {}).get("timeout", 15.0)

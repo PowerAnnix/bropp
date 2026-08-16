@@ -1,7 +1,7 @@
-"""确定性安全检查：不靠 AI，机器一眼看穿的信号。
+"""Deterministic security checks: signals a machine can spot at a glance, without AI.
 
-run_all 汇总 git / metadata / pkgbuild 三组检查的结果。
-每个发现是 {"severity": high|medium|low|info, "message": str}。
+run_all aggregates the results of the git / metadata / pkgbuild three groups of checks.
+Each finding is {"severity": high|medium|low|info, "message": str}.
 """
 
 from __future__ import annotations

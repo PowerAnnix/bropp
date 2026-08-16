@@ -1,9 +1,10 @@
 [project]
 name = "bropp"
 version = "0.1.18"
-description = "Better Replacement Of Paru — 易用、简单、可扩展、多源、可审查的 Arch 辅助包管理工具"
+description = "Better Replacement Of Paru — an easy, simple, extensible, multi-source, reviewable Arch helper package manager"
 readme = "README.md"
 requires-python = ">=3.12"
+keywords = ["arch", "aur", "pacman", "flatpak", "package-manager", "security-review"]
 dependencies = [
     "typer>=0.12",
     "rich>=13.7",

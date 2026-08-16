@@ -1,17 +1,17 @@
-"""内嵌元搜索：聚合多个搜索引擎插件，去重后按「官方度」加权排序。
+"""Built-in metasearch: aggregate multiple search engine plugins, deduplicate, and rank by "officialness".
 
-搜索引擎以**插件**形式放在 `search_engines/` 目录（单个文件 = 一个引擎，
-可自由增删），本模块只负责「发现 → 聚合 → 去重 → 排序」，不含任何具体
-引擎实现。新增引擎无需改这里，删引擎也只需删文件。
+Search engines are placed as **plugins** in the `search_engines/` directory (one file = one engine,
+freely add/remove); this module only handles "discover → aggregate → deduplicate → rank" and contains no
+concrete engine implementation. Adding an engine does not require changing here; removing an engine only requires deleting a file.
 
-结果按「官方度」加权排序：标题/摘要命中「官方/官网/官方下载」等词的结果靠前。
+Results are ranked by "officialness": results whose title/summary hits words like "official / official site / official download" rank first.
 """
 
 from __future__ import annotations
 
 from .search_engines import discover
 
-# 官方度加权词：命中权重（标题命中 ×2）
+# Officialness weighting words: hit weight (title hit ×2)
 _OFFICIAL_WORDS = {
     "官方网站": 3,
     "官网下载": 3,
@@ -23,7 +23,7 @@ _OFFICIAL_WORDS = {
 
 
 def _dedup(results: list[dict]) -> list[dict]:
-    """按 URL 去重（保留首次出现顺序）。"""
+    """Deduplicate by URL (preserving first-seen order)."""
     seen: set[str] = set()
     out: list[dict] = []
     for r in results:
@@ -35,7 +35,7 @@ def _dedup(results: list[dict]) -> list[dict]:
 
 
 def _official_score(item: dict) -> int:
-    """官方度打分：标题/摘要命中「官方/官网」等词加权（标题 ×2）。"""
+    """Officialness scoring: title/summary hits words like "official / official site" are weighted (title ×2)."""
     title = (item.get("title") or "").lower()
     content = (item.get("content") or "").lower()
     score = 0
@@ -53,9 +53,9 @@ def search(
     page: int = 1,
     timeout: float | None = None,
 ) -> list[dict]:
-    """聚合多引擎搜索，去重后按「官方度」加权排序。
+    """Aggregate multi-engine search, deduplicate, then rank by "officialness".
 
-    engines 为 None 时使用**全部已发现的引擎插件**；单个引擎失败不影响其他（静默跳过）。
+    When engines is None, uses **all discovered engine plugins**; a single engine failure does not affect others (silently skipped).
     """
     discovered = discover()
     if engines is None:

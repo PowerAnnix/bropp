@@ -1,4 +1,4 @@
-"""config 命令：查看有效配置 / 生成示例配置。"""
+"""config command: view effective configuration / generate sample configuration."""
 
 from __future__ import annotations
 

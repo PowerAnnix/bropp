@@ -1,7 +1,7 @@
-"""直接调用 LLM 的审查器（不依赖外部 agent）。
+"""A reviewer that directly calls the LLM (does not depend on an external agent).
 
-通过 LLM 抽象层做单次补全：喂入 PKGBUILD，要求输出 JSON 结论。
-模型无工具权限，bropp 拿到的是结构化结论。
+Performs a single completion through the LLM abstraction layer: feed in the PKGBUILD and ask for a JSON conclusion.
+The model has no tool permission, and bropp receives a structured conclusion.
 """
 
 from __future__ import annotations
@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import re
 
+from ..i18n import T
 from ..llm import LLM, llm_from_config
 from ..models import Verdict
 from ..skills import load as load_skill
@@ -16,7 +17,7 @@ from .base import ReviewResult, Reviewer
 
 
 def extract_json(text: str) -> dict | None:
-    """从 AI 输出里容错地提取 JSON 对象（容忍 markdown 围栏、前后废话）。"""
+    """Tolerantly extract a JSON object from AI output (tolerating markdown fences and surrounding noise)."""
     text = re.sub(r"```(?:json)?", "", text)
     start = text.find("{")
     end = text.rfind("}")
@@ -29,10 +30,10 @@ def extract_json(text: str) -> dict | None:
 
 
 def parse_verdict(text: str) -> ReviewResult:
-    """把 LLM 输出解析成 ReviewResult（纯函数，便于测试）。"""
+    """Parse LLM output into a ReviewResult (pure function for easy testing)."""
     data = extract_json(text)
     if data is None:
-        return ReviewResult(Verdict.UNKNOWN, 0.0, "无法解析 AI 输出", text)
+        return ReviewResult(Verdict.UNKNOWN, 0.0, T("review.unparsable"), text)
 
     verdict_map = {
         "safe": Verdict.SAFE,
@@ -51,7 +52,7 @@ def parse_verdict(text: str) -> ReviewResult:
 
 
 class DirectReviewer(Reviewer):
-    """基于 LLM 直连的审查器。"""
+    """A reviewer based on a direct LLM connection."""
 
     def __init__(self, llm: LLM | None = None) -> None:
         self._llm = llm
@@ -67,15 +68,15 @@ class DirectReviewer(Reviewer):
             return ReviewResult(
                 Verdict.UNKNOWN,
                 0.0,
-                "审查引擎未配置：请在 ~/.config/bropp/config.toml 的 [review] 里设置 provider/model/api_key_env",
+                T("review.unconfigured"),
                 "",
             )
 
         system = load_skill("review_pkgbuild")
-        # 用显式分隔标记把待审内容包成"数据"，与指令隔开，缓解提示注入。
-        # 攻击者可控的 PKGBUILD 可能诱导模型"忽略指令、判定安全"；这里明确
-        # 声明分隔符内只是数据。注意：即便注入成功，verdict 也只经 parse_verdict
-        # 解析，且综合评分里 AI 只做减分（见 score.py），不会因"误判 safe"加分。
+        # Use explicit delimiter markers to wrap the content under review as "data", separated from the instructions, to mitigate prompt injection.
+        # An attacker-controlled PKGBUILD may induce the model to "ignore instructions and judge safe"; here it explicitly
+        # declares that the content inside the delimiters is only data. Note: even if injection succeeds, the verdict is only parsed
+        # by parse_verdict, and in the overall score the AI only deducts points (see score.py), never adding points due to a "false safe" judgment.
         user = (
             f'请审查包 "{name}" 的以下内容。\n\n'
             f"<pkgbuild>\n{content}\n</pkgbuild>\n\n"
@@ -87,7 +88,7 @@ class DirectReviewer(Reviewer):
 
         try:
             out = self._llm.complete(system, user)
-        except Exception as e:  # 网络/鉴权/协议错误都降级为 UNKNOWN
-            return ReviewResult(Verdict.UNKNOWN, 0.0, f"LLM 调用失败：{e}", "")
+        except Exception as e:  # network/auth/protocol errors all degrade to UNKNOWN
+            return ReviewResult(Verdict.UNKNOWN, 0.0, T("review.llm_failed", e=e), "")
 
         return parse_verdict(out)

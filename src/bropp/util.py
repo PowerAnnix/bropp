@@ -1,4 +1,4 @@
-"""命令运行辅助：统一封装 subprocess，永不抛异常。"""
+"""Command execution helper: uniformly wraps subprocess, never raises exceptions."""
 
 from __future__ import annotations
 
@@ -26,14 +26,14 @@ def run(
     cwd: str | None = None,
     drop_stderr: bool = False,
 ) -> CmdResult:
-    """运行外部命令，返回结果对象（不抛异常）。
+    """Run an external command, returns a result object (does not raise exceptions).
 
-    适合调用 pacman / flatpak / git 这类"失败是正常情况"的命令。
-    input 作为 stdin 传入；env 在现有环境基础上覆盖（如代理变量）；cwd 指定工作目录。
-    drop_stderr=True 时丢弃 stderr（wine 的 fixme 日志会刷爆 pipe 缓冲区导致卡死）。
+    Suitable for calling commands like pacman / flatpak / git where "failure is a normal case".
+    input is passed as stdin; env overrides on top of the existing environment (e.g. proxy variables); cwd specifies the working directory.
+    When drop_stderr=True, stderr is discarded (wine's fixme logs would flood the pipe buffer and cause a hang).
 
-    注意：输出按 UTF-8 容错解码（errors="replace"），因为 wine 等命令的中文输出
-    常是 GBK，用 text=True 会抛 UnicodeDecodeError。
+    Note: output is decoded UTF-8 tolerantly (errors="replace"), because commands like wine often output Chinese
+    in GBK, and using text=True would raise UnicodeDecodeError.
     """
     full_env = dict(os.environ)
     if env:

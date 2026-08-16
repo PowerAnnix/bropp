@@ -1,131 +1,126 @@
-# 待测试清单
+# Testing Checklist
 
-> 记录尚未验证、或已实现但未在真实环境充分验证的技术细节。按「类型」分组，标注状态。
+> Records technical details that are not yet verified, or are implemented but not fully validated in a real environment. Grouped by "type", with status annotations.
 
-## 一、已实现但未在真实环境验证
+## I. Implemented but Not Verified in a Real Environment
 
-### 1. LLM 直连（真实 provider 调用）
-- 现状：`LLM.complete` 只用 `httpx.MockTransport` 测了请求构造；`DirectReviewer` 只测了 mock 与未配置降级。
-- 待验证：
-  - 真实 API key + 真实 provider（DeepSeek / OpenAI / Ollama 等）跑一次审查，确认请求格式、鉴权头、返回解析（`extract_json` 对真实输出）。
-  - 非 OpenAI 兼容的 provider（Anthropic）目前**不支持**，需确认是否需要加适配。
-  - 超时/限流/错误响应时的降级行为（`DirectReviewer.review` 的 `except Exception`）。
+### 1. LLM Direct Connection (Real Provider Calls)
+- Status: `LLM.complete` only tests request construction using `httpx.MockTransport`; `DirectReviewer` only tests mocks and the unconfigured fallback.
+- To verify:
+  - Run a real review with a real API key and a real provider (DeepSeek / OpenAI / Ollama, etc.), confirming the request format, authentication headers, and response parsing (`extract_json` against real output).
+  - Non-OpenAI-compatible providers (Anthropic) are currently **not supported**; confirm whether an adapter needs to be added.
+  - Fallback behavior on timeout / rate limiting / error responses (`DirectReviewer.review`'s `except Exception`).
 
-### 2. 网络代理
-- 现状：`net.py` 只用 `monkeypatch` 测了返回值；**实测确认 `git clone` aur.archlinux.org 未配代理时 SSL 失败**（本机 Manjaro + 国内网络）。
-- 待验证：
-  - 配了 `[network] proxy` 后，`httpx`（AUR RPC、LLM）确实走代理。
-  - `flatpak search` 子进程是否真的继承代理环境变量。
-  - `git clone` 是否走代理（`git` 对 `all_proxy` 的兼容性）。
+### 2. Network Proxy
+- Status: `net.py` only tests return values via `monkeypatch`; **real-world testing confirmed that `git clone` of aur.archlinux.org fails with SSL when no proxy is configured** (local Manjaro + domestic network).
+- To verify:
+  - After configuring `[network] proxy`, `httpx` (AUR RPC, LLM) actually routes through the proxy.
+  - Whether the `flatpak search` subprocess actually inherits the proxy environment variables.
+  - Whether `git clone` routes through the proxy (`git`'s compatibility with `all_proxy`).
 
-### 3. skills 在安装后的加载
-- 现状：已确认 wheel 里打进 `bropp/skills/review_pkgbuild.md`；dev 模式下 `load_skill` 可用。
-- 待验证：真实 `pip/uv` 安装（非 editable）后 `importlib.resources.files("bropp.skills")` 能否读到 `.md`。
+### 3. Loading of skills After Installation
+- Status: Confirmed that `bropp/skills/review_pkgbuild.md` is bundled into the wheel; `load_skill` works in dev mode.
+- To verify: After a real `pip`/`uv` install (non-editable), whether `importlib.resources.files("bropp.skills")` can read the `.md`.
 
 ### 4. AUR RPC
-- 现状：`search`/`info` 能跑，但观察到过 SSL EOF / 偶发失败；`info` 字段与异常已实现。
-- 待验证：限流（RPC 有速率限制）下的表现；是否需要加重试策略。
+- Status: `search`/`info` run, but SSL EOF / sporadic failures have been observed; `info` fields and exceptions are implemented.
+- To verify: Behavior under rate limiting (RPC has rate limits); whether a retry strategy needs to be added.
 
-### 5. install 真实安装（非 dry-run）
-- 现状：三渠道均只做了 `--dry-run` 验证；真实安装（`sudo pacman`/`makepkg -si`/`flatpak install`）未执行。
-- 待验证：确认闸门交互、`run_live` 透传、装后状态库写入。
+### 5. Real Installation via `install` (Non-dry-run)
+- Status: All three channels only went through `--dry-run` verification; real installation (`sudo pacman` / `makepkg -si` / `flatpak install`) has not been executed.
+- To verify: Confirm gate interaction, `run_live` passthrough, and post-install state store writes.
 
-### 6. adinstall 三个 platform 的真实安装
-- 现状：convert-deb / convert-npm / build-source 的纯函数与「解包读元数据」已端到端验证（构造真实 deb / tgz / tarball），但**真实 `makepkg -p .BROPBUILD -si` 未执行**（需 sudo + 真机）。
-- 待验证（beta release 实机）：
-  - convert-deb：真实 .deb 转成 pacman 包、`ar`/`tar` 解包、依赖映射 + `pacman -Si` 核对、`.BROPBUILD` 能否被 `makepkg` 正常构建安装。
-  - convert-npm：真实 .tgz 解包、`/usr/lib/node_modules` 布局、`nodejs` 运行时依赖。
-  - build-source：LLM 生成的 `.BROPBUILD` 质量、`makepkg -s` 装依赖 + `makepkg -Cf` 构建 + 有界重试的真实收敛（`build.max_retries`）、`makepkg -i` 安装。
+### 6. Real Installation of the Three `adinstall` Platforms
+- Status: The pure functions of convert-deb / convert-npm / build-source and "unpack & read metadata" have been verified end-to-end (constructing real deb / tgz / tarball), but **real `makepkg -p .BROPBUILD -si` has not been executed** (requires sudo + real machine).
+- To verify (real machine at beta release):
+  - convert-deb: converting a real .deb to a pacman package, `ar`/`tar` unpacking, dependency mapping + `pacman -Si` cross-check, and whether `.BROPBUILD` can be built and installed by `makepkg`.
+  - convert-npm: unpacking a real .tgz, the `/usr/lib/node_modules` layout, the `nodejs` runtime dependency.
+  - build-source: quality of the LLM-generated `.BROPBUILD`, `makepkg -s` dependency installation + `makepkg -Cf` build + bounded retry's real convergence (`build.max_retries`), `makepkg -i` installation.
 
-### 6c. build-source 的 git 上游（浅克隆源码编译）
-- 现状：`is_git_url`（启发式判定 git 仓库）/ `clone_source`（`git clone --depth` 走代理）/ `git_version`（版本回退链）已实现并有单测（`tests/test_build.py`）；`_acquire_source` 已把 git 仓库浅克隆到 workdir、本地目录拷入、tarball 拷贝三种来源收敛为同一套「检测构建系统 + 列目录 → LLM 生成 .BROPBUILD」。`.BROPBUILD` 生成已区分 `source_mode`（tarball / dir）。但**未用真实 git 仓库 + LLM + makepkg 验证**。
-- 待验证（真实网络 + LLM + makepkg 环境）：
-  - 真实 git 项目（如 lazygit，Go 项目无 release tarball）：`bropp adinstall` 走 git 分支能 clone、检测出 go 构建系统、LLM 生成的 `.BROPBUILD`（source=() 留空、build() cd 进目录编译）能否被 `makepkg` 正常构建安装。
-  - `git clone --depth 1` 浅克隆在真实 GitHub 上（配代理）的耗时/成功率；`git_version` 对无 tag 仓库回退到 commit 短哈希、对 shallow clone 拿不到 tag 的表现。
-  - `is_git_url` 误判风险：普通 GitHub release 直链（含 `/releases/download/`）不应被误判为 git；真实 `adsearch` 产出的 `asset_url` 是否会被错误路由到 git 分支。
-  - `build.git_depth` 配置对 `git clone` 深度的实际生效；需要完整历史（git describe 拿 tag）的场景是否要调大 depth。
-  - `.BROPUPDATE` 生成：git 上游的 built 包安装后应生成 `~/.cache/bropp/<name>/.BROPUPDATE`（`git ls-remote` 对比 commit 短哈希，有新版才 `bropp adinstall <repo>` 重建）；`update` 命令的 `_update_managed` 应能找到并执行它。实机验证「无更新时幂等退出、有更新时触发重建」。
+### 6c. Git Upstream for build-source (Compiling from a Shallow Clone)
+- Status: `is_git_url` (heuristic detection of a git repository) / `clone_source` (`git clone --depth` through proxy) / `git_version` (version fallback chain) are implemented with unit tests (`tests/test_build.py`); `_acquire_source` has converged three source types — shallow-cloning a git repo into the workdir, copying a local directory, and copying a tarball — into one unified pipeline ("detect build system + list directory → LLM generates .BROPBUILD"). `.BROPBUILD` generation already distinguishes `source_mode` (tarball / dir). But **not yet verified with a real git repository + LLM + makepkg**.
+- To verify (real network + LLM + makepkg environment):
+  - A real git project (e.g. lazygit, a Go project with no release tarball): `bropp adinstall` via the git branch can clone, detect the go build system, and the LLM-generated `.BROPBUILD` (source=() left empty, build() cd into directory and compile) can be built and installed normally by `makepkg`.
+  - The latency / success rate of `git clone --depth 1` shallow clone against real GitHub (with proxy); `git_version`'s behavior falling back to the commit short hash for repos without tags, and for shallow clones that cannot retrieve tags.
+  - `is_git_url` misjudgment risk: a normal GitHub release direct link (containing `/releases/download/`) should not be misjudged as git; whether the `asset_url` produced by real `adsearch` would be wrongly routed to the git branch.
+  - Whether the `build.git_depth` config actually takes effect on `git clone` depth; whether scenarios requiring full history (`git describe` to get tags) need a larger depth.
+  - `.BROPUPDATE` generation: after installing a built package from a git upstream, `~/.cache/bropp/<name>/.BROPUPDATE` should be generated (`git ls-remote` compares commit short hashes, and only when there is a new version runs `bropp adinstall <repo>` to rebuild); the `update` command's `_update_managed` should be able to find and execute it. Verify on a real machine "idempotent exit when no update, trigger rebuild when there is an update".
 
-### 6d. aur-extract（AUR 源污染后的生存策略）
-- 现状：`extract_source_sums`（复用 `parse_arrays` 提取 source/sums）、`check_blocked_source`（毒库黑名单检测）已实现并有单测（`tests/test_aur_extract.py`）；`build/aur_extract.py` 完整流水线（拉 PKGBUILD → 毒库检测 → LLM 翻译 .BROPBUILD → 确认 → makepkg → 记状态库）已落地；`adinstall --from aur <pkg>` 入口已接线。但**未用真实 AUR 包 + LLM + makepkg 验证**。
-- 待验证（真实网络 + LLM + makepkg 环境）：
-  - 真实 AUR 包（找一个结构标准的包）：`adinstall --from aur <pkg>` 能否拉 PKGBUILD、提取 source/sums、LLM 生成的 .BROPBUILD（沿用 source+sums、重写 build/package）能否被 makepkg 正常构建安装。
-  - 含本地 patch 文件的 AUR 包：.BROPBUILD 是否正确引用本地 patch（不从网络重下）。
-  - `sources.blocked_sources` 黑名单：填入真实毒库域名后，source 命中时是否正确拒绝并提示「建议抛弃 AUR、改从 git/其他途径获取」。
-  - 提取后的更新：`.BROPUPDATE` 是否直查上游（不 pull 原 AUR）；上游源失效时的提示是否符合预期（提示重新 adsearch）。
-  - 结构复杂的 PKGBUILD（变量拼接 / 命令替换的 source）能否被 `parse_arrays` 正确 fail-open（返回空 → 降级提示「无法自动提取」而非崩溃）。
+### 6d. aur-extract (Survival Strategy After AUR Source Compromise)
+- Status: `extract_source_sums` (reuses `parse_arrays` to extract source/sums), `check_blocked_source` (poisoned-repo blacklist detection) are implemented with unit tests (`tests/test_aur_extract.py`); the full pipeline in `build/aur_extract.py` (pull PKGBUILD → poisoned-repo detection → LLM translates .BROPBUILD → confirm → makepkg → record to state store) is in place; the `adinstall --from aur <pkg>` entry point is wired up. But **not yet verified with a real AUR package + LLM + makepkg**.
+- To verify (real network + LLM + makepkg environment):
+  - A real AUR package (pick one with standard structure): whether `adinstall --from aur <pkg>` can pull the PKGBUILD, extract source/sums, and the LLM-generated .BROPBUILD (reusing source+sums, rewriting build/package) can be built and installed normally by `makepkg`.
+  - AUR packages containing local patch files: whether .BROPBUILD correctly references the local patch (without re-downloading it from the network).
+  - `sources.blocked_sources` blacklist: after filling in a real poisoned-repo domain, whether a matching source is correctly rejected with a hint to "abandon AUR and obtain it from git/other channels".
+  - Updates after extraction: whether `.BROPUPDATE` queries the upstream directly (without pulling the original AUR); whether the hint when the upstream source is unavailable matches expectations (prompting a re-run of adsearch).
+  - Whether structurally complex PKGBUILDs (source with variable concatenation / command substitution) are correctly fail-open under `parse_arrays` (returns empty → falls back to a hint "unable to auto-extract" rather than crashing).
 
-### 6e. wine 平台（Windows 应用经 wine 安装）
-- 现状：**已落地进 bropp**（`build/wine.py`：纯函数 `pe_imports`/`detect_installer`/`classify_deps`/`compat_risks` + prefix 管理 + `run_pipeline`；`adinstall --from local /path/x.exe` 或 `adinstall /path/x.exe` 走 wine）。配置项 `wine.dpi_scale`（默认 96）/`wine.arch`/`wine.timeout`。实机验证用独立脚本 `tools/wine_probe.py` 完成。环境：wine-11.14 + winetricks 20260125 + Wayland + 4K 屏。
-- 已实机验证的结论（重要，直接决定 wine 模块设计）：
-  - **wine 通用能力可用**：prefix 初始化、mono/gecko 安装、GUI 程序（notepad）启动、DPI 注册表（`HKCU\Control Panel\Desktop\LogPixels`）设置均验证通过。
-  - **DPI 两步法**（关键经验，网易云实测）：4K 屏下 192（200%）观感最佳，但**部分应用（如网易云）默认不开启高 DPI 支持**，直接设 192 会导致「窗口画很大、实际内容只渲染在左下角 1x 区域」的错位。正确做法：**先设 96（100%）→ 在软件内设置打开高 DPI → 再调回 192**。wine 模块需支持「DPI 可随时改」+ 提示用户两步操作。
-  - **编码坑**：wine 命令中文输出是 GBK，`subprocess` 需 `errors="replace"` 容错解码，否则 `UnicodeDecodeError`。
-  - **stderr 刷屏坑**：wine 的 fixme 日志会刷爆 pipe 缓冲区导致 `subprocess` 卡死，wineboot/install 类命令应丢弃 stderr（`stderr=DEVNULL`）。
-  - **mono/gecko 首次初始化**：`wineboot --init` 会弹 mono/gecko 安装提示，headless 下可能卡住；需 `WINEDLLOVERRIDES="mscoree,mshtml="` 禁用或提前装好 wine-mono/wine-gecko。
-- **豆包（字节 AI 客户端）失败案例**（2026-08-16 实机）：
-  - 现象：在线安装器（NSIS，工程名 SamanDownloader，6.9MB 纯下载器）点「立即安装」后崩溃死锁（`Unhandled page fault` + `heap.c` 死锁）。
-  - 根因（日志确证）：① 安装器调用 **PowerShell**（`powershell -Command "(Get-WmiObject Win32_ComputerSystemProduct).UUID"`）读硬件指纹做设备风控，wine 的 powershell 是 **stub（未实现）**；② 客户端是 **Electron/Chromium** 系，wine 的 EGL/GPU 加速初始化失败（`libEGL failed to create dri2 screen`）。
-  - 结论：豆包这类「Electron + PowerShell/WMI 风控 + 在线安装器」的应用，**wine 基本跑不了**（本质限制，非代码可绕过）。但用户反馈豆包**旧版全量安装包**在 wine 下「运行大体正常」——说明「在线下载器」比「Electron」更是高风险信号。
-- **兼容性预判信号（写入 wine 模块的确定性检查）**：
-  - 检测到 `powershell` / `WMI` 调用（`strings` 或 PE import）→ 高风险：wine 无 PowerShell。
-  - 检测到 Electron/Chromium 特征（`libEGL`、`electron`、`chromium`）→ 高风险。
-  - NSIS「在线下载器」（体积小 + SamanDownloader/UrlDownloader 特征 + 无嵌入 payload）→ 高风险：联网依赖 + 下载地址动态。
-- **网易云成功案例**（2026-08-16 实机，wine 模块首个完整成功）：
-  - 安装包：150MB 全量 NSIS（非在线下载器），`/S` 静默安装成功；文件落 `Program Files (x86)\NetEase\CloudMusic\`。
-  - 依赖：CEF 内核（`libcef.dll` 132MB）+ ffmpeg 音视频库 + **自带 `msvcp120.dll`/`msvcr120.dll`（VC++2013）**，无需额外装 .NET/VC++。
-  - 运行：`cloudmusic.exe` 启动成功，能播放音乐、显示登录窗口。**唯一瑕疵**：`regsvr32 Orpheus_shell_ext.dll` 失败（右键菜单集成，不影响运行）。
-  - 结论：网易云是 wine 友好应用（CEF 系，官方有 Linux 版故 Windows 版相对"老实"）。wine 模块的「装→跑→卸」成功案例达成。
-- 待验证（beta release 实机，`bropp adinstall` 走 wine 而非 `tools/wine_probe.py`）：
-  - `bropp adinstall /path/to/NeteaseCloudMusic.exe`（wine 平台）能否复现实机成功：建 prefix → DPI → 静默安装 → cloudmusic.exe 启动播放。
-  - `.BROREMOVE`（删 prefix）真实卸载是否干净；`.BROPUPDATE`（重查上游 exe 新版本）尚未实现，wine 包更新策略待定。
-  - 兼容性预判（`compat_risks`）对豆包类「在线下载器」是否在安装前正确给出高风险警告。
-  - `wine.dpi_scale` 两步法（96 → 软件内开高 DPI → 192）的实际操作体验。
+### 6e. Wine Platform (Installing Windows Applications via Wine)
+- Status: **Already landed in bropp** (`build/wine.py`: pure functions `pe_imports`/`detect_installer`/`classify_deps`/`compat_risks` + prefix management + `run_pipeline`; `adinstall --from local /path/x.exe` or `adinstall /path/x.exe` routes through wine). Config items `wine.dpi_scale` (default 96) / `wine.arch` / `wine.timeout`. Real-machine verification was done with a standalone script `tools/wine_probe.py`. Environment: wine-11.14 + winetricks 20260125 + Wayland + 4K display.
+- Conclusions verified on a real machine (important, directly driving wine module design):
+  - **wine general capabilities work**: prefix initialization, mono/gecko installation, GUI program (notepad) launch, and DPI registry (`HKCU\Control Panel\Desktop\LogPixels`) settings all verified.
+  - **Two-step DPI approach** (key experience, verified with NetEase CloudMusic): on a 4K display 192 (200%) gives the best appearance, but **some applications (e.g. NetEase CloudMusic) do not enable high-DPI support by default**, and directly setting 192 causes "the window is drawn large but content is only rendered in the bottom-left 1x area" misalignment. Correct approach: **first set 96 (100%) → enable high DPI inside the application → then adjust back to 192**. The wine module needs to support "DPI can be changed at any time" + prompt the user for the two-step operation.
+  - **Encoding pitfall**: wine command Chinese output is GBK, `subprocess` needs `errors="replace"` tolerant decoding, otherwise `UnicodeDecodeError`.
+  - **stderr flooding pitfall**: wine's fixme logs can flood the pipe buffer and cause `subprocess` to hang; wineboot/install-type commands should discard stderr (`stderr=DEVNULL`).
+  - **mono/gecko first-time initialization**: `wineboot --init` pops up a mono/gecko install prompt, which may hang headless; need `WINEDLLOVERRIDES="mscoree,mshtml="` to disable, or pre-install wine-mono/wine-gecko.
+- **Doubao (ByteDance AI client) failure case** (2026-08-16, real machine):
+  - Symptom: the online installer (NSIS, project name SamanDownloader, a 6.9MB pure downloader) crashes with a deadlock (`Unhandled page fault` + `heap.c` deadlock) after clicking "Install now".
+  - Root cause (confirmed by logs): ① the installer calls **PowerShell** (`powershell -Command "(Get-WmiObject Win32_ComputerSystemProduct).UUID"`) to read a hardware fingerprint for device risk control, but wine's powershell is a **stub (unimplemented)**; ② the client is an **Electron/Chromium** app, and wine's EGL/GPU acceleration initialization failed (`libEGL failed to create dri2 screen`).
+  - Conclusion: apps like Doubao that combine "Electron + PowerShell/WMI risk control + online installer" are **basically impossible to run under wine** (a fundamental limitation, not something code can work around). But user feedback indicates that Doubao's **older full installer** "runs roughly normally" under wine — meaning "online downloader" is a higher-risk signal than "Electron".
+- **Compatibility prediction signals (written into wine module's deterministic checks)**:
+  - Detecting `powershell` / `WMI` calls (`strings` or PE imports) → high risk: wine has no PowerShell.
+  - Detecting Electron/Chromium traits (`libEGL`, `electron`, `chromium`) → high risk.
+  - NSIS "online downloader" (small size + SamanDownloader/UrlDownloader traits + no embedded payload) → high risk: network dependency + dynamic download URLs.
+- **NetEase CloudMusic success case** (2026-08-16, real machine, the wine module's first complete success):
+  - Installer: 150MB full NSIS (not an online downloader), `/S` silent install succeeded; files land in `Program Files (x86)\NetEase\CloudMusic\`.
+  - Dependencies: CEF kernel (`libcef.dll` 132MB) + ffmpeg audio/video libraries + **bundled `msvcp120.dll`/`msvcr120.dll` (VC++2013)**, no extra .NET/VC++ needed.
+  - Running: `cloudmusic.exe` launches successfully, can play music and show the login window. **Only blemish**: `regsvr32 Orpheus_shell_ext.dll` failed (right-click menu integration, does not affect running).
+  - Conclusion: NetEase CloudMusic is a wine-friendly application (CEF-based, has an official Linux version so the Windows version is relatively "honest"). The "install → run → remove" success case for the wine module is achieved.
+- To verify (real machine at beta release, `bropp adinstall` via wine rather than `tools/wine_probe.py`):
+  - Whether `bropp adinstall /path/to/NeteaseCloudMusic.exe` (wine platform) can reproduce the real-machine success: create prefix → DPI → silent install → cloudmusic.exe launch and playback.
+  - Whether `.BROREMOVE` (delete prefix) really uninstalls cleanly; wine packages are **not auto-updated** (consistent with converted, a design decision: manually `adinstall` the new installer to overwrite), no `.BROPUPDATE`.
+  - Whether the compatibility prediction (`compat_risks`) correctly gives a high-risk warning before installation for "online downloader" apps like Doubao.
+  - The actual user experience of the `wine.dpi_scale` two-step approach (96 → enable high DPI inside the app → 192).
 
-### 6b. adsearch → adinstall 下载闭环（网络直链）
-- 现状：`fetch.download_to_cache`（统一下载：SSRF 公网校验 + 大小上限 + 代理）已实现并有单测（`tests/test_fetch.py`，用 `httpx.MockTransport`）；`build._ensure_local` 已在 `dispatch` 前统一把 http(s) 直链下载为本地文件。但**未用真实网络 + 真实直链验证**。
-- 待验证（真实网络 + LLM + makepkg 环境）：
-  - `bropp adsearch code`（VS Code，模式库命中 → 官方 API 直链）→ `bropp adinstall code` 能真实下载 .deb 并走 convert-deb 流水线。
-  - 代理环境下下载：配 `[network] proxy` 后，`download_to_cache` 的 httpx 请求确实走代理（GitHub release 等被墙直链）。
-  - 大小上限：adinstall 下载走 `build.download_max_bytes`（默认 512MB，应对较大的源码/安装包）；agent 侦察走 `agent.download_max_bytes`（默认 50MB）。两者分开，实机验证超 512MB 的极端包是否仍需进一步调大。
-  - SSRF 校验在真实 DNS 下对正常公网直链不误拦、对内网/本机地址确实拦截。
-  - 下载失败（404 / 网络断）时 `_ensure_local` 返回 None、`adinstall` 干净中止且不进入 pipeline、不留半截文件。
+### 6b. adsearch → adinstall Download Closed Loop (Network Direct Links)
+- Status: `fetch.download_to_cache` (unified download: SSRF public-IP validation + size cap + proxy) is implemented with unit tests (`tests/test_fetch.py`, using `httpx.MockTransport`); `build._ensure_local` already uniformly downloads http(s) direct links to local files before `dispatch`. But **not yet verified with real network + real direct links**.
+- To verify (real network + LLM + makepkg environment):
+  - `bropp adsearch code` (VS Code, pattern-store hit → official API direct link) → `bropp adinstall code` can really download the .deb and go through the convert-deb pipeline.
+  - Downloading under proxy: after configuring `[network] proxy`, `download_to_cache`'s httpx requests actually route through the proxy (blocked direct links like GitHub releases).
+  - Size cap: adinstall downloads use `build.download_max_bytes` (default 512MB, for larger source/installer packages); agent reconnaissance uses `agent.download_max_bytes` (default 50MB). The two are separate; verify on a real machine whether extreme packages over 512MB still need further increase.
+  - SSRF validation under real DNS does not falsely block normal public direct links, and does block internal/local addresses.
+  - On download failure (404 / network disconnect), `_ensure_local` returns None, `adinstall` aborts cleanly without entering the pipeline, and no partial files are left behind.
 
-### 7. adsearch 的 agent 侦察（确定档 / 模糊档）
-- 现状：`build_recon_prompt` 已改造为「asset_url 可空 + 确定/模糊边界」，但**未用真实 LLM 跑过 agent 侦察**（现有测试只 mock 了 prompt 结构）。
-- 待验证（真实 LLM）：
-  - 确定档（如 VS Code / lazygit）：agent 能否给直链 + 正确 platform。
-  - 模糊档（如企业微信 / 动态 CDN 官网）：agent 能否克制地给「途径 + 建议」、asset_url 留空，而不是硬猜直链。
-  - 依赖映射（convert-deb 的 `_llm_map_deps`）：真实 LLM 输出能否被 `parse_agent_output` 正确解析。
+### 7. Agent Reconnaissance in adsearch (Definite Tier / Fuzzy Tier)
+- Status: `build_recon_prompt` has been reworked to "asset_url nullable + definite/fuzzy boundary", but **agent reconnaissance has not been run with a real LLM** (existing tests only mock the prompt structure).
+- To verify (real LLM):
+  - Definite tier (e.g. VS Code / lazygit): whether the agent can provide a direct link + correct platform.
+  - Fuzzy tier (e.g. WeCom / dynamic CDN official sites): whether the agent can restrain itself to give "channel + suggestion" and leave asset_url empty, rather than hard-guessing a direct link.
+  - Dependency mapping (convert-deb's `_llm_map_deps`): whether real LLM output can be correctly parsed by `parse_agent_output`.
 
-## 二、边界情况待覆盖
+## II. Edge Cases to Cover
 
-- `parse_pacman_search`：epoch（`1:xxx`）、`[已安装: ...]` 标注、无描述行、超长描述、多仓库同名包、`(group)` 后缀。
-- `parse_qm`：`pacman -Qm` 特殊包名下的行为。
-- 中文本地化：pacman 输出里的中文标注（`[已安装]`、`名字 :` 等）不破坏解析。
-- `render` 的 markup 转义：包名/描述含 `[` `]`、`*`、`[bold]` 等是否安全渲染。
-- `extract_json`：AI 输出嵌套 JSON、多个 JSON 块、中文 summary。
-- `checks.git_checks.committed_binaries`：真实 ELF / 伪装成文本的二进制 / 多文件性能。
+- `parse_pacman_search`: epoch (`1:xxx`), `[installed: ...]` annotations, missing description line, overly long description, same-named packages across multiple repos, `(group)` suffix.
+- `parse_qm`: behavior under special package names from `pacman -Qm`.
+- Chinese localization: Chinese annotations in pacman output (`[已安装]`, `名字 :`, etc.) must not break parsing.
+- `render`'s markup escaping: whether package names/descriptions containing `[` `]`, `*`, `[bold]`, etc. render safely.
+- `extract_json`: nested JSON, multiple JSON blocks, Chinese summaries in AI output.
+- `checks.git_checks.committed_binaries`: real ELF / binary disguised as text / multi-file performance.
 
-## 三、状态库测试（已实现，剩余边界待补）
+## III. State Store Tests (Implemented, Remaining Edge Cases to Add)
 
-- 已覆盖（`tests/test_state.py`）：upsert/get/remove/list_all、损坏 JSON 容错。
-- 待补：原子写入（写入中途失败不损坏原文件）、状态库版本迁移。
+- Covered (`tests/test_state.py`): upsert/get/remove/list_all, corrupted-JSON tolerance.
+- To add: atomic writes (a mid-write failure must not corrupt the original file), state store version migration.
 
-## 四、待实现功能（实现后再测）
+## IV. Implemented but Requiring Real-Machine End-to-End Verification (All Former "To Implement" Items Have Landed)
 
-- `agent`（有界 agent + 白名单工具）：步数上限、可中止、写权限仅限缓存、执行域剥离。
-- `adsearch`：npm/GitHub/deb 确定性搜索 + agent 侦察（找 URL、判断 platform）→ 安装目标文档。
-- `adinstall`：platform 分派（convert-deb/convert-npm/build-source）+ `.BROPBUILD`/`.BROREMOVE` 生成 + 有界重试（`build.max_retries`）。
-- `AUR 提取`：PKGBUILD → `.BROPBUILD` 翻译。
-- `wine`：wine 安装 + 更新/移除脚本。
-- `report`（暂缓）：读状态库审查历史。
+The following features are implemented (code + unit tests in place); what remains is **real-environment end-to-end verification**, itemized in Section I: `agent` (bounded agent + whitelist tools), `adsearch` (agent reconnaissance + install-target documentation), `adinstall` (platform dispatch + `.BROP*` generation + bounded retry), `AUR extraction` (PKGBUILD → `.BROPBUILD`), `wine` (wine install + removal script), `report` (review history).
 
-## 五、交互 / UX 手动验证
+## V. Interactive / UX Manual Verification
 
-- 确认闸门：`y/N` 交互、默认值、非 tty（管道/CI）环境下的行为（install/remove/update 均用 `confirm()`，未实测）。
-- live 输出：`makepkg`/`pacman`/`flatpak` 进度是否实时透传（`run_live` 未实测）。
-- flag 翻译边界：`-Syu`、`-Ss <词>`、`-S <包>`、`-Rs <包>`、`--version`/`-V`、`bropp` 无参数（帮助）。
-- `bropp config`：`--dump` 示例配置能否直接 `cp` 成 config.toml 生效。
-- `update` 真实运行：AUR 批量查询（102 包）超时/限流；clone 空仓库（改名包）时"无 PKGBUILD"跳过是否合理；`makepkg -si` 逐个安装。
-- `status` 漂移检测：卸载某个包后 `status` 是否正确标红"系统已卸载"。
+- Confirmation gate: `y/N` interaction, default values, behavior in non-tty (pipe/CI) environments (install/remove/update all use `confirm()`, not yet tested live).
+- Live output: whether `makepkg`/`pacman`/`flatpak` progress is transmitted in real time (`run_live` not yet tested live).
+- Flag translation boundaries: `-Syu`, `-Ss <word>`, `-S <pkg>`, `-Rs <pkg>`, `--version`/`-V`, `bropp` with no arguments (help).
+- `bropp config`: whether the `--dump` example config can be directly `cp`'d to config.toml and take effect.
+- `update` real run: AUR batch query (102 packages) timeout/rate-limiting; whether skipping "no PKGBUILD" on cloning an empty repo (renamed package) is reasonable; installing packages one by one via `makepkg -si`.
+- `status` drift detection: after uninstalling a package, whether `status` correctly marks it red as "system uninstalled".

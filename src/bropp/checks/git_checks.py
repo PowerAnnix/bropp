@@ -1,4 +1,4 @@
-"""git 层面检查：提交的二进制、单 commit（疑似 squash/force-push）。"""
+"""Git-level checks: committed binaries, single commit (suspected squash/force-push)."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from ..util import run
 
 
 def committed_binaries(repo: Path) -> list[dict]:
-    """检测仓库里是否提交了二进制文件（ELF 等）。"""
+    """Detect whether binary files (ELF, etc.) are committed in the repository."""
     findings: list[dict] = []
     result = run(["git", "-C", str(repo), "ls-files"])
     if not result.ok:
@@ -30,7 +30,7 @@ def committed_binaries(repo: Path) -> list[dict]:
 
 
 def single_commit(repo: Path) -> list[dict]:
-    """检测仓库是否只有 1 个提交（历史可能被 squash/force-push 抹除）。"""
+    """Detect whether the repository has only 1 commit (history may have been wiped by squash/force-push)."""
     result = run(["git", "-C", str(repo), "rev-list", "--count", "HEAD"])
     if not result.ok:
         return []

@@ -1,4 +1,4 @@
-"""执行器：真正运行安装命令 + 确认闸门。"""
+"""Executor: actually run install commands + the confirmation gate."""
 
 from __future__ import annotations
 
@@ -7,20 +7,22 @@ import subprocess
 from pathlib import Path
 
 from .config import load
+from .i18n import T
 
-# 全局「跳过确认」开关：cli 入口解析到 --noconfirm 时置 True，本次进程内生效。
-# 用模块变量而非到处传参，避免污染各命令函数签名。
+# Global "skip confirmation" switch: set to True when the CLI entry parses
+# --noconfirm, effective for the current process. A module variable avoids
+# threading a parameter through every command function signature.
 _noconfirm = False
 
 
 def set_noconfirm(value: bool) -> None:
-    """设置本次进程的「跳过确认」开关（--noconfirm）。"""
+    """Set the "skip confirmation" switch for this process (--noconfirm)."""
     global _noconfirm
     _noconfirm = value
 
 
 def confirm(prompt: str) -> bool:
-    """人工确认闸门；config.confirm=False 或 --noconfirm 时自动放行。"""
+    """Human confirmation gate; auto-passes when config.confirm=False or --noconfirm."""
     if _noconfirm:
         return True
     if not load().get("confirm", True):
@@ -33,15 +35,16 @@ def confirm(prompt: str) -> bool:
 
 
 def maybe_view_pkgbuild(path: Path) -> None:
-    """询问用户是否查看 PKGBUILD 原文，是则用 $PAGER（或 less）展示。
+    """Ask whether to view the PKGBUILD source, showing it via $PAGER (or less) if yes.
 
-    对齐 paru 的安全行为：安装 AUR 包前让用户有机会逐行审阅 PKGBUILD，
-    而非只看 AI 审查结论。config.confirm=False 时跳过（静默不展示）。
+    Aligns with paru's safety behavior: before installing an AUR package, give the
+    user a chance to review the PKGBUILD line by line, not just the AI verdict.
+    Skipped (silent) when config.confirm=False.
     """
     if not load().get("confirm", True):
         return
     try:
-        ans = input(":: 是否查看 PKGBUILD 原文？[Y/n] ").strip().lower()
+        ans = input(f":: {T('execute.view_pkgbuild_prompt')}").strip().lower()
     except (EOFError, KeyboardInterrupt):
         return
     if ans not in ("", "y", "yes", "是"):
@@ -50,7 +53,7 @@ def maybe_view_pkgbuild(path: Path) -> None:
     try:
         subprocess.run([pager, str(path)], check=False)
     except (FileNotFoundError, OSError):
-        # 无 pager（如无 less）时回退直接打印
+        # fall back to printing directly when no pager (e.g. no less)
         print(path.read_text(encoding="utf-8", errors="replace"))
 
 
@@ -60,10 +63,11 @@ def run_live(
     env: dict[str, str] | None = None,
     timeout: float | None = None,
 ) -> int:
-    """透传 stdout/stderr 运行命令（用于 makepkg / pacman / flatpak）。
+    """Run a command passing through stdout/stderr (for makepkg / pacman / flatpak).
 
-    timeout 为 None 时不设超时（保留给交互式 pacman/flatpak）；构建类命令
-    （makepkg）由调用方传入 build.timeout，防止挂死。超时返回 124（同 timeout 约定）。
+    timeout=None means no timeout (reserved for interactive pacman/flatpak); build
+    commands (makepkg) get build.timeout from the caller to prevent hanging. On
+    timeout returns 124 (same convention as the timeout command).
     """
     full_env = dict(os.environ)
     if env:

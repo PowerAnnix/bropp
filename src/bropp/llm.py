@@ -1,7 +1,7 @@
-"""LLM 抽象层：统一调用不同提供商的 OpenAI 兼容接口。
+"""LLM abstraction layer: uniformly call OpenAI-compatible interfaces of different providers.
 
-bropp 只依赖这一个薄接口：complete(system, user) -> str。
-换 provider / 换模型 / 将来换 agent 后端，都只改这里。
+bropp only depends on this single thin interface: complete(system, user) -> str.
+Switching provider / model / future agent backend only changes here.
 """
 
 from __future__ import annotations
@@ -10,11 +10,11 @@ import os
 
 import httpx
 
-from .settings import PROVIDER_BASE_URLS  # 内置默认表统一在 settings.py 维护
+from .settings import PROVIDER_BASE_URLS  # built-in default table maintained in settings.py
 
 
 class LLM:
-    """一次调用一个 LLM 补全，返回文本。"""
+    """One call to one LLM completion, returns text."""
 
     def __init__(
         self,
@@ -34,7 +34,7 @@ class LLM:
         self.timeout = timeout
         self.temperature = temperature
         self.max_tokens = max_tokens
-        # client 可注入（测试时用 MockTransport）
+        # client is injectable (use MockTransport in tests)
         self._client = client or httpx.Client(timeout=timeout, proxy=proxy or None)
 
     def _chat_raw(
@@ -43,7 +43,7 @@ class LLM:
         temperature: float | None = None,
         tools: list[dict] | None = None,
     ) -> dict:
-        """发送请求，返回 assistant message 原始 dict。"""
+        """Send the request and return the assistant message raw dict."""
         url = f"{self.base_url}/chat/completions"
         headers = {"Content-Type": "application/json"}
         if self.api_key:
@@ -62,7 +62,7 @@ class LLM:
         return resp.json()["choices"][0]["message"]
 
     def chat(self, messages: list[dict], temperature: float | None = None) -> str:
-        """多轮对话：messages 是 [{"role", "content"}] 列表，返回助手回复文本。"""
+        """Multi-turn conversation: messages is a [{"role", "content"}] list, returns the assistant reply text."""
         return self._chat_raw(messages, temperature).get("content") or ""
 
     def chat_tools(
@@ -71,12 +71,12 @@ class LLM:
         tools: list[dict],
         temperature: float | None = None,
     ) -> tuple[str, list]:
-        """带工具的多轮对话，返回 (content, tool_calls)。"""
+        """Multi-turn conversation with tools, returns (content, tool_calls)."""
         msg = self._chat_raw(messages, temperature, tools=tools)
         return msg.get("content") or "", msg.get("tool_calls") or []
 
     def complete(self, system: str, user: str, temperature: float | None = None) -> str:
-        """发送 system + user 两条消息，返回助手回复文本。"""
+        """Send system + user two messages, returns the assistant reply text."""
         return self.chat(
             [
                 {"role": "system", "content": system},
@@ -90,7 +90,7 @@ class LLM:
 
 
 def llm_from_config(cfg: dict) -> LLM | None:
-    """从完整配置构造 LLM；[review] 未配置完整则返回 None。"""
+    """Construct an LLM from the full config; returns None if [review] is not fully configured."""
     review = cfg.get("review", {})
     proxy = (cfg.get("network") or {}).get("proxy", "")
     provider = review.get("provider", "")

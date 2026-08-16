@@ -1,7 +1,7 @@
-"""网络代理：集中读取 config.toml 的代理设置，供 httpx 与子进程使用。
+"""Network proxy: centrally read the proxy setting from config.toml, for use by httpx and subprocesses.
 
-国内访问 GitLab / Flathub / GitHub 等常需代理；用户在 config.toml
-的 [network] proxy 里配置后，bropp 的所有网络请求都走它。
+Accessing GitLab / Flathub / GitHub etc. from within China often needs a proxy; once the user configures
+it in config.toml's [network] proxy, all of bropp's network requests go through it.
 """
 
 from __future__ import annotations
@@ -12,13 +12,13 @@ from .config import load
 
 
 def proxy_url() -> str:
-    """返回代理地址；未配置则返回空字符串。"""
+    """Return the proxy address; return empty string when not configured."""
     network = load().get("network") or {}
     return network.get("proxy", "")
 
 
 def subprocess_env() -> dict[str, str]:
-    """返回带代理的子进程环境变量（git / flatpak 等外部命令用）。"""
+    """Return subprocess environment variables with proxy (for external commands like git / flatpak)."""
     proxy = proxy_url()
     if not proxy:
         return {}
@@ -30,7 +30,7 @@ def subprocess_env() -> dict[str, str]:
 
 
 def make_client(timeout: float | None = None) -> httpx.Client:
-    """构造带代理与超时配置的 httpx.Client。"""
+    """Construct an httpx.Client with proxy and timeout config."""
     cfg = load()
     network = cfg.get("network") or {}
     proxy = network.get("proxy", "")

@@ -1,7 +1,7 @@
-"""AI 审查层：可插拔的 Reviewer 接口。
+"""AI review layer: pluggable Reviewer interface.
 
-只出建议、绝不执行。具体实现（如 direct）负责调用 AI，
-bropp 拿到的是结构化的结论（verdict + confidence + summary）。
+Only gives suggestions, never executes. Concrete implementations (like direct) are responsible for calling AI,
+and bropp receives a structured conclusion (verdict + confidence + summary).
 """
 
 from __future__ import annotations
@@ -14,23 +14,23 @@ from ..models import Verdict
 
 @dataclass
 class ReviewResult:
-    """一次审查的结果。"""
+    """The result of one review."""
 
     verdict: Verdict
     confidence: float  # 0.0 ~ 1.0
-    summary: str       # 人话结论
-    raw: str = ""      # AI 原始输出，留作排查
+    summary: str       # human-readable conclusion
+    raw: str = ""      # raw AI output, kept for troubleshooting
 
 
 class Reviewer(ABC):
-    """审查器统一接口。"""
+    """Unified reviewer interface."""
 
     @abstractmethod
     def review(self, *, name: str, content: str, diff: str = "") -> ReviewResult:
-        """审查一个包的内容（PKGBUILD / 安装脚本），返回结论。
+        """Review a package's content (PKGBUILD / install script) and return the conclusion.
 
-        参数：
-        - name：包名
-        - content：本次要审查的完整内容（如 PKGBUILD 文本）
-        - diff：与上次的差异（可选）
+        Arguments:
+        - name: package name
+        - content: the full content to review this time (e.g. PKGBUILD text)
+        - diff: the diff from the previous review (optional)
         """

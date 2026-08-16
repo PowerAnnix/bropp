@@ -1,10 +1,11 @@
-"""report 命令：查看某个包的历史审查结论。
+"""report command: view the historical review conclusions for a package.
 
-只读：读状态库，展示该包的当前结论与历史审查记录（review_history）。
+Read-only: reads the state store and shows the package's current conclusion and historical review records (review_history).
 """
 
 from __future__ import annotations
 
+from ..i18n import T
 from ..render import error, render_report
 from ..state import StateStore
 
@@ -13,6 +14,6 @@ def run(name: str) -> None:
     store = StateStore()
     record = store.get(name)
     if record is None:
-        error(f"状态库中没有 {name}")
+        error(T("report.not_found", name=name))
         return
     render_report(record)

@@ -1,4 +1,4 @@
-"""PKGBUILD 内容检查：危险模式正则匹配 + source/sums 数组解析。"""
+"""PKGBUILD content checks: dangerous pattern regex matching + source/sums array parsing."""
 
 from __future__ import annotations
 
@@ -8,9 +8,9 @@ _PATTERNS: list[tuple[str, str, str]] = [
     (r"curl\b.*\|\s*(sh|bash)", "high", "curl | sh 远程执行"),
     (r"wget\b.*\|\s*(sh|bash)", "high", "wget | sh 远程执行"),
     (r"\bbase64\b|\beval\b", "medium", "疑似混淆（base64/eval）"),
-    # 只对危险目标（根/家目录）告警；`rm -rf "${pkgdir}"` 等正常清理不误报
+    # Only warn for dangerous targets (root/home directory); normal cleanup like `rm -rf "${pkgdir}"` is not falsely flagged
     (r"\brm\s+-rf\s+(/\*|\/|\$HOME|~)", "high", "rm -rf 危险目标（根目录/家目录）"),
-    # 写 service 文件本身是标准做法，降为 info 仅提示、不扣分
+    # Writing a service file itself is standard practice; downgrade to info as a hint only, no score deduction
     (r"systemd|ExecStart|\.service", "info", "包含 systemd 单元/自启动，安装后请检查"),
     (r"\b(curl|wget)\b", "low", "构建时下载内容"),
 ]
@@ -24,20 +24,20 @@ def analyze_pkgbuild(text: str) -> list[dict]:
     return findings
 
 
-# 需要解析的数组字段：下载源 + 各类校验和（字段级 diff 用，见 diff 层）。
-# 正则要求「行首 + 字段名 + = + (...)」，排除注释（#）与 `_source` 等变量名。
+# Array fields to parse: download sources + various checksums (used for field-level diff, see the diff layer).
+# The regex requires "line start + field name + = + (...)", excluding comments (#) and variable names like `_source`.
 _FIELD_RE = re.compile(
     r"^\s*(?!#)(source|sha256sums|sha512sums|sha384sums|sha224sums|b2sums|md5sums|cksums)"
     r"\s*=\s*\(([^)]*)\)",
     re.MULTILINE,
 )
 
-# 数组元素：引号字符串（含内部空格/转义）或裸 token。
+# Array element: a quoted string (with internal spaces/escapes) or a bare token.
 _TOKEN_RE = re.compile(r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'|\S+')
 
 
 def _unquote(token: str) -> str:
-    """去掉首尾配对引号；双引号内处理 \\" 与 \\\\ 转义。裸 token 原样返回。"""
+    """Strip paired surrounding quotes; handle \\" and \\\\ escapes inside double quotes. Return bare tokens unchanged."""
     if len(token) >= 2 and token[0] in ('"', "'") and token[-1] == token[0]:
         inner = token[1:-1]
         if token[0] == '"':
@@ -47,29 +47,29 @@ def _unquote(token: str) -> str:
 
 
 def parse_arrays(text: str) -> dict[str, list[str]]:
-    """解析 PKGBUILD 里 source / *sums 等 bash 数组字面量，返回 {字段名: [元素...]}。
+    """Parse bash array literals such as source / *sums in PKGBUILD, returning {field name: [element...]}.
 
-    - 只认「行首 + 字段名 + = + 单行/跨行 `(...)` 字面量数组」，元素按引号分词；
-    - 保留 `${pkgver}` 等变量引用与 `文件名::URL` 重命名语法，**不做变量展开**——
-      字段级 diff 要比较的是"模板"，版本升级导致的 `${pkgver}` 变化不算换源；
-    - 复杂写法（变量拼接、`$(...)` 命令替换、循环生成）解析不到就返回空，
-      fail-open 宁可不报也不误报。这是「必要」程度的解析，不是完整 bash 解析。
+    - Only recognize "line start + field name + = + single-line/multi-line `(...)` literal array", tokenizing elements by quotes;
+    - Preserve variable references like `${pkgver}` and the `filename::URL` rename syntax, and **do NOT expand variables** —
+      field-level diff compares the "template", so a `${pkgver}` change caused by a version bump does not count as a source change;
+    - Complex syntax (variable concatenation, `$(...)` command substitution, loop generation) that cannot be parsed yields empty,
+      fail-open preferring to report nothing over falsely flagging. This is parsing at the "necessary" level, not full bash parsing.
     """
     result: dict[str, list[str]] = {}
     for m in _FIELD_RE.finditer(text):
         field = m.group(1)
         body = m.group(2)
         if field in result:
-            continue  # 重复定义取首个（罕见）
+            continue  # duplicate definition, take the first (rare)
         result[field] = [_unquote(t) for t in _TOKEN_RE.findall(body)]
     return result
 
 
 def _remote_url(s: str) -> str | None:
-    """从 source 元素提取远程 URL；本地文件（patch/install/desktop 等）返回 None。"""
+    """Extract a remote URL from a source element; return None for local files (patch/install/desktop, etc.)."""
     if s.startswith(("http://", "https://")):
         return s
-    if "::" in s:  # makepkg 重命名语法：文件名::URL
+    if "::" in s:  # makepkg rename syntax: filename::URL
         s = s.split("::", 1)[1]
         if s.startswith(("http://", "https://")):
             return s
@@ -77,7 +77,7 @@ def _remote_url(s: str) -> str | None:
 
 
 def _url_checksums(arrays: dict) -> list[tuple[str, str]]:
-    """把 source 与 sums 按位置对齐，只保留「远程 URL 及其校验和」，返回 [(url, checksum), ...]。"""
+    """Align source with sums by position, keeping only "remote URL and its checksum", returning [(url, checksum), ...]."""
     src = arrays.get("source", [])
     sums = (
         arrays.get("sha256sums")
@@ -100,14 +100,14 @@ def _url_checksums(arrays: dict) -> list[tuple[str, str]]:
 
 
 def diff_source_sums(old: dict, new: dict) -> list[dict]:
-    """对比旧/新 source+sums 快照（parse_arrays 产出），产出确定性红旗（不靠 AI）。
+    """Compare old/new source+sums snapshots (produced by parse_arrays), producing deterministic red flags (without AI).
 
-    针对「换源」供应链攻击（见 README 手法②）：领养孤儿包后把 `source=`
-    指向自己控制的恶意仓库、同步改 `sha256sums=`。规则：
-    - 旧快照为空（首次审查，无历史可比）→ 不产出；
-    - 远程 URL 集合变化 → high「换源」；
-    - 远程 URL 不变但校验和变化 → high「上游内容疑似被替换」；
-    - 本地 patch 等非 URL 元素增删、以及纯版本升级（${pkgver} 模板不变）不触发。
+    Targeting the "source swap" supply-chain attack (see README method ②): after adopting an orphan
+    package, point `source=` at one's own controlled malicious repository and change `sha256sums=` in sync. Rules:
+    - Old snapshot empty (first review, no history to compare) -> produce nothing;
+    - Remote URL set changed -> high "source swap";
+    - Remote URLs unchanged but checksum changed -> high "upstream content suspected replaced";
+    - Add/remove of non-URL elements such as local patches, and pure version bumps (${pkgver} template unchanged) do not trigger.
     """
     if not old:
         return []
@@ -134,7 +134,7 @@ def diff_source_sums(old: dict, new: dict) -> list[dict]:
     return []
 
 
-# 依赖字段（供 update 的构建顺序拓扑排序）
+# Dependency fields (used for update's build-order topological sort)
 _DEP_FIELD_RE = re.compile(
     r"^\s*(?!#)(depends|makedepends|checkdepends)\s*=\s*\(([^)]*)\)",
     re.MULTILINE,
@@ -142,17 +142,19 @@ _DEP_FIELD_RE = re.compile(
 
 
 def check_blocked_source(sources: list[str], blocked: list[str]) -> list[dict]:
-    """检测 source 列表是否命中「已知被污染下载源」黑名单。
+    """Detect whether the source list hits the "known polluted download source" blacklist.
 
-    用于 AUR 提取（aur-extract）场景：当用户不信任某个 AUR 仓库、想从其
-    PKGBUILD 提取「官方上游 source」自己构建时，先核对 source 是否指向
-    已知毒库（域名 / 仓库 URL 前缀）。命中则产出 high 红旗，调用方据此
-    拒绝提取并建议改从 git / 其他途径获取，而非继续沿用被污染的 source。
+    Used in the AUR extraction (aur-extract) scenario: when the user does not trust an AUR
+    repository and wants to extract the "official upstream source" from its PKGBUILD to build
+    it themselves, first check whether source points to a known malicious repository (domain /
+    repository URL prefix). A hit produces a high red flag, based on which the caller rejects
+    the extraction and suggests obtaining it from git / other channels instead, rather than
+    continuing to use the polluted source.
 
-    匹配规则（子串/前缀命中即算）：
-    - blocked 里每一项是域名（如 "evil.example.com"）或 URL 前缀；
-    - source 里任何 URL 的 host 或完整 URL 含该片段即命中。
-    纯函数，便于单测；blocked 为空时直接返回空（无红旗）。
+    Matching rules (substring/prefix hit counts):
+    - Each item in blocked is a domain (e.g. "evil.example.com") or a URL prefix;
+    - A hit occurs if the host or full URL of any URL in source contains the fragment.
+    Pure function, convenient for unit testing; returns empty directly when blocked is empty (no red flags).
     """
     findings: list[dict] = []
     if not blocked:
@@ -169,16 +171,18 @@ def check_blocked_source(sources: list[str], blocked: list[str]) -> list[dict]:
                         "message": f"source 指向已知被污染下载源：{src}（命中黑名单 {b}）",
                     }
                 )
-                break  # 一条 source 命中一次即可，不重复报
+                break  # one source only needs to hit once, avoid duplicate reporting
     return findings
 
 
 def parse_depends(text: str) -> list[str]:
-    """解析 PKGBUILD 的 depends / makedepends / checkdepends，返回纯净包名（去版本约束、去重）。
+    """Parse PKGBUILD's depends / makedepends / checkdepends, returning clean package names (version constraints stripped, deduplicated).
 
-    版本约束（`foo>=1.0`、`foo=1.0`）被剥离，只保留包名。只认「行首 + 字段 + = +
-    数组」字面量；变量拼接、`$(...)` 等复杂写法解析不到就跳过（fail-open）。
-    这是「必要」程度的解析，供 update 判断包间依赖顺序（外部依赖由 makepkg 自行处理）。
+    Version constraints (`foo>=1.0`, `foo=1.0`) are stripped, keeping only the package name. Only
+    "line start + field + = + array" literals are recognized; complex syntax such as variable
+    concatenation and `$(...)` that cannot be parsed is skipped (fail-open). This is parsing at
+    the "necessary" level, used by update to determine inter-package dependency order (external
+    dependencies are handled by makepkg itself).
     """
     names: list[str] = []
     for m in _DEP_FIELD_RE.finditer(text):

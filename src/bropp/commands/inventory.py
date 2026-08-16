@@ -1,10 +1,11 @@
-"""inventory 命令：盘点所有外来包，产出迁移建议清单。
+"""inventory command: inventory all foreign packages and produce a migration suggestion list.
 
-只读 + 播种状态库：不安装、不卸载任何东西。
+Read-only + seeds the state store: installs and uninstalls nothing.
 """
 
 from __future__ import annotations
 
+from ..i18n import T
 from ..models import PackageRecord, Source, Verdict
 from ..render import detail, render_inventory
 from ..sources import aur, flatpak, official
@@ -18,7 +19,7 @@ def run() -> None:
     items: list[dict] = []
     for name, version in foreign:
         in_official = official.is_available(name)
-        suggestion = "可迁官方仓库" if in_official else "留在 AUR"
+        suggestion = T("inventory.migrate") if in_official else T("inventory.stay_aur")
         items.append(
             {
                 "name": name,
@@ -27,7 +28,7 @@ def run() -> None:
                 "suggestion": suggestion,
             }
         )
-        # 播种状态库：只为尚不存在的包建立记录，保留已有审查结论
+        # Seed the state store: only create records for packages that don't exist yet, preserving existing review conclusions
         if store.get(name) is None:
             store.upsert(
                 PackageRecord(
@@ -41,10 +42,10 @@ def run() -> None:
     render_inventory(items)
 
     flatpak_note = (
-        "Flatpak 已安装，可用 `bropp search` 检查 Flatpak 替代。"
+        T("inventory.flatpak_yes")
         if flatpak.installed()
-        else "未检测到 Flatpak；如需 Flatpak 替代可先安装 flatpak。"
+        else T("inventory.flatpak_no")
     )
     print()
-    detail(f"共 {len(foreign)} 个外来包。{flatpak_note}")
-    detail("状态库已更新。")
+    detail(T("inventory.summary", n=len(foreign), note=flatpak_note))
+    detail(T("inventory.state_updated"))

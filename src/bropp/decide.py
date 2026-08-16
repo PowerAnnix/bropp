@@ -1,8 +1,8 @@
-"""渠道决策：决定一个确切包名该从哪个渠道安装。
+"""Channel decision: decide from which channel an exact package name should be installed.
 
-规则：
-- 显式 `--source` 指定时直接用（flatpak 因反向域名命名，只能显式指定）。
-- 否则按优先级自动判断：官方仓库 → AUR。
+Rules:
+- When an explicit `--source` is given, use it directly (flatpak, due to reverse-domain naming, can only be specified explicitly).
+- Otherwise judge automatically by priority: official repo → AUR.
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ from __future__ import annotations
 from .models import Source
 from .sources import aur, official
 
-# 渠道名 → Source
+# channel name → Source
 SOURCE_BY_NAME = {
     "official": Source.OFFICIAL,
     "flatpak": Source.FLATPAK,
@@ -19,16 +19,16 @@ SOURCE_BY_NAME = {
 
 
 def parse_source(name: str) -> Source | None:
-    """把渠道名（official/flatpak/aur）映射为 Source；无效返回 None。"""
+    """Map a channel name (official/flatpak/aur) to Source; returns None if invalid."""
     return SOURCE_BY_NAME.get(name)
 
 
 def decide(name: str, explicit: str | None = None) -> Source | None:
-    """决定安装渠道；找不到返回 None。
+    """Decide the install channel; returns None if none found.
 
-    - `explicit` 传了渠道名则直接用（无效名返回 None）。
-    - 否则：官方仓库命中 → OFFICIAL；AUR 命中 → AUR；都无 → None。
-    - flatpak 不参与自动判断（appid 是反向域名，无法由包名精确匹配）。
+    - If `explicit` passes a channel name, use it directly (invalid name returns None).
+    - Otherwise: official repo hit → OFFICIAL; AUR hit → AUR; neither → None.
+    - flatpak does not participate in auto-decision (appid is a reverse-domain name, cannot be matched precisely by package name).
     """
     if explicit:
         return parse_source(explicit)
