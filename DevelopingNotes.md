@@ -201,20 +201,16 @@
 
 **状态**：思想已记录，未排期。
 
-### 2026-08-16 · 搜索引擎：百度 tn=json → 千帆合法 API · 待办
+### 2026-08-16 · 搜索引擎：插件化 + 千帆合法 API · 已完成
 
-- **问题**：当前 `websearch.py` 的百度引擎用 `https://www.baidu.com/s?tn=json` 直接抓取搜索结果，属非官方接口、不打算开源。
-- **目标**：换成百度千帆**合法智能搜索 API**（需 api-key），开源合规。
-- **已调研的接口要点**（千帆文档）：
-  - 接口：`POST https://qianfan.baidubce.com/v2/ai_search/web_search`
-  - 鉴权：`Authorization: Bearer <API Key>`
-  - 请求体：`{"messages": [{"role": "user", "content": query}], "search_source": "baidu_search_v2", "resource_type_filter": [{"type": "web", "top_k": 10}]}`
-  - 返回：`references: [{title, url, snippet, content, ...}]`
-  - 免费额度：每月 1500 次。
-- **实现约定（已定）**：
-  - api-key 参照 `review.api_key_env` 套路，新增配置 `search.baidu_api_key_env`；**留空默认不启用百度搜索**（仅剩 bing）。
-  - 删除代码里的百度 `tn=json` 方案（`parse_baidu` / `_search_baidu`）。
-  - 留存：改之前先 `git tag` 打一个 tag 保存「百度 tn=json」版本（如 `baidu-tnjson`）。
-- **状态**：待办（beta 发布后处理）。
+- **问题**：百度引擎用 `https://www.baidu.com/s?tn=json` 直接抓取，属非官方接口、不打算开源。
+- **解决方案（已落地）**：
+  1. **插件化**：搜索引擎改为 `search_engines/` 目录下「单个文件 = 一个引擎」的插件架构，`websearch.py` 只做「发现 → 聚合 → 去重 → 排序」。新增引擎丢文件、删引擎删文件，无需改核心。
+  2. **千帆合法 API**：新增 `search_engines/baidu_qianfan.py` 插件，走百度千帆智能搜索 API（需 api-key）：
+     - 接口 `POST https://qianfan.baidubce.com/v2/ai_search/web_search`，鉴权 `Authorization: Bearer <API Key>`；
+     - api-key 从 `search.baidu_api_key_env` 指定的环境变量读，**留空默认不启用百度搜索**（静默返回空，仅剩 bing）；
+     - 免费额度每月 1500 次。
+  3. **tn=json 方案移出**：`baidu.py`（tn=json 非官方方案）移到 `external/baidu_tnjson.py`，不在 `search_engines/` 包内、不参与打包与 discover；`git tag baidu-tnjson` 亦已留存完整版本。
+- **状态**：已完成。开源时 `search_engines/` 内仅含 `baidu_qianfan.py`（合法）与 `bing.py`，合规。
 
 ---

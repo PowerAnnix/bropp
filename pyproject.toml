@@ -1,6 +1,6 @@
 [project]
 name = "bropp"
-version = "0.1.15"
+version = "0.1.16"
 description = "Better Replacement Of Paru — 易用、简单、可扩展、多源、可审查的 Arch 辅助包管理工具"
 readme = "README.md"
 requires-python = ">=3.12"

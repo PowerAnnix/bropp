@@ -38,26 +38,28 @@ uv build               # 打包（验证 wheel 含 skills/*.md）
 src/bropp/
 ├── cli.py        # 入口：9 命令 + pacman flag 翻译 + --version
 ├── config.py     # 配置读取（schema 默认值 + 深合并）
-├── settings.py   # 集中配置 schema（27 项，default/type/help/tier 三档）
+├── settings.py   # 集中配置 schema（default/type/help/tier 三档 + 分组标题）
 ├── state.py      # 状态库：JSON、版本化、原子写入、容忍损坏
 ├── models.py     # Source 枚举（official/flatpak/aur/converted/built/wine）+ PackageRecord
 ├── llm.py        # LLM 抽象层（OpenAI 兼容），唯一抽象缝 complete(system,user)->str
 ├── agent.py      # 有界 agent：白名单工具 + 步数上限 + 可中止（M10）
 ├── net.py        # 代理 + make_client（读 config 的 proxy/timeout）
+├── fetch.py      # 统一下载 download_to_cache（SSRF 校验 + 大小上限 + 代理，agent 与 adinstall 共用）
 ├── paths.py      # XDG data/cache/config 路径 + .BROPBUILD/.BROREMOVE/.BROPUPDATE 脚本名常量
-├── util.py       # run()：封装 subprocess，永不抛异常，支持 stdin/env
+├── util.py       # run()：封装 subprocess，永不抛异常，支持 stdin/env/drop_stderr/GBK 容错
 ├── decide.py     # 渠道决策（官方→AUR；flatpak 仅显式）
 ├── rank.py       # 搜索结果相关度排序（纯确定性打分）
 ├── score.py      # AUR 综合评分：三层信号 → 综合信任分 + 建议等级
 ├── version.py    # Arch 风格版本比较（vercmp：epoch/pkgver/pkgrel）
 ├── deps.py       # AUR 包间依赖拓扑排序（build_order）
+├── websearch.py  # 内嵌元搜索（百度 tn=json / 必应 RSS），按官方度加权
 ├── render.py     # 无框渲染：:: / -> / warning / error 标记 + 各报告
 ├── execute.py    # confirm() 确认闸门 + run_live() 透传输出
-├── commands/     # search/install/inventory/config/status/remove/update/report/adinstall 已实现，adinstall 支持本地 deb 转换
+├── commands/     # search/install/inventory/config/status/remove/update/report/adinstall/adsearch 已实现
 ├── sources/      # official(搜索/是否安装/版本) + aur(搜索/info/info_batch/外来包/fetch_repo) + flatpak(搜索/已装应用)
-├── checks/       # git_checks + metadata + pkgbuild（确定性检查 + source/sums/依赖解析，run_all 汇总）
-├── build/        # adinstall 流水线：platform 分派器 + convert_deb/convert_npm/build_source（wine 待做）
-├── skills/       # markdown 指令模板（review_pkgbuild/adsearch_recon/build_bropbuild/map_deps，importlib.resources 加载）
+├── checks/       # git_checks + metadata + pkgbuild（确定性检查 + source/sums/依赖解析 + 毒库黑名单，run_all 汇总）
+├── build/        # adinstall 流水线：platform 分派器 + convert_deb/convert_npm/build_source/aur_extract/wine
+├── skills/       # markdown 指令模板（review_pkgbuild/adsearch_recon/build_bropbuild/map_deps/aur_extract，importlib.resources 加载）
 └── review/       # base(Reviewer 接口) + direct(DirectReviewer)
 ```
 

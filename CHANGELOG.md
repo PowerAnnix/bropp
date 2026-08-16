@@ -2,6 +2,32 @@
 
 本项目遵循[语义化版本](https://semver.org/lang/zh-CN/)：`0.1.x` 为开发测试阶段，`0.2.0` 起转为正式版。
 
+## [0.1.16] - 2026-08-16
+
+### 新增
+
+- **adinstall 全平台落地**：convert-deb / convert-npm / build-source（含 git 上游浅克隆）/ aur-extract（AUR 提取）/ wine（Windows 应用经 wine），`adinstall --from {target/local/aur}` 统一来源
+- **下载闭环**：`fetch.download_to_cache` 统一下载（SSRF 公网校验 + 大小上限 + 代理），打通 `adsearch → adinstall` 网络直链
+- **AUR 提取**：`adinstall --from aur <pkg>` 从 PKGBUILD 提取官方上游 source 自己构建，脱离被污染的 AUR 仓库；`sources.blocked_sources` 毒库黑名单
+- **wine 平台**：`build/wine.py`（PE 依赖探测 / 打包器识别 / 兼容性预判 / 隔离 prefix / DPI 管理）；`wine.dpi_scale`/`wine.arch`/`wine.timeout` 配置；实机验证网易云成功、豆包失败（沉淀兼容性预判信号）
+
+### 变更
+
+- 配置重排：`config --dump` 按「常用 → 进阶 → 危险」分区 + 分组标题；`channel_priority` 归入 `sources`；`cli.flag_map` 内联展示；`PROVIDER_BASE_URLS` 迁入 `settings.py`
+- 配置新增：`build.download_max_bytes`（默认 512MB）/ `build.git_depth` / `wine.*` / `sources.blocked_sources`
+- **搜索引擎插件化**：引擎改为 `search_engines/` 目录下「单个文件 = 一个引擎」的插件架构（`discover()` 自动发现），可自由增删；`websearch.py` 只做聚合/去重/排序
+- **百度千帆合法搜索 API**：新增 `search_engines/baidu_qianfan.py`（千帆智能搜索 API，`search.baidu_api_key_env` 配 api-key，留空默认不启用）；原百度 tn=json 非官方方案移到 `external/baidu_tnjson.py`（不进包、不打包）
+
+### 修复
+
+- `.gitignore` 的 `build/` 误伤 `src/bropp/build/` 源码目录（改为 `/build/` 锚定根目录）
+- `util.run` 合并 wine 的特殊需求（`drop_stderr` 丢 stderr、GBK 容错解码），消除 `build/wine.py` 的重复实现
+- 清债：DEVAGENT 内网代理 IP 脱敏、dist 旧产物删除
+
+### 测试
+
+- 158 → 200（新增 `test_fetch.py` / `test_aur_extract.py` / `test_wine.py`；`test_websearch.py` 补插件发现与千帆解析）
+
 ## [0.1.15] - 2026-08-15
 
 ### 变更

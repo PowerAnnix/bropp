@@ -88,6 +88,14 @@ SETTINGS: list[Setting] = [
         "str",
         "搜索排序：relevance=相关度排序，alphabetical=字母序",
     ),
+    # ── 搜索（内嵌元搜索的引擎配置）──
+    Setting(
+        "search.baidu_api_key_env",
+        "",
+        "str",
+        "百度千帆智能搜索的 api-key 环境变量名（留空则默认不启用百度搜索，仅剩 bing）",
+        TIER_NORMAL,
+    ),
     # ── 评分阈值（进阶）──
     Setting(
         "score.recommend_min",
@@ -242,6 +250,7 @@ GROUP_TITLES: dict[str, str] = {
     "review": "LLM 审查引擎（AI 审查的核心配置）",
     "sources": "渠道开关（启用 / 禁用各来源）",
     "ui": "显示偏好",
+    "search": "内嵌搜索（元搜索引擎）",
     "score": "AUR 综合评分阈值",
     "build": "构建 / adinstall",
     "wine": "wine（Windows 应用）",

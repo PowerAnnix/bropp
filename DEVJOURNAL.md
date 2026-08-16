@@ -168,6 +168,15 @@ src/bropp/
 - **深呼吸修补**：① `fetch.py` 的 `allow_private` 用 `is None` 判断但默认 `False`，导致「从 config 读」死代码 → 默认改 `None` 触发回落；② 下载文件原落缓存根目录（与包目录混），且 docstring 误写 `downloads/` → 统一落到 `downloads/` 子目录，修 docstring；③ `build._ensure_local` 里 `536_870_912` 魔法数字 → 改从 `settings.get_setting()` 读默认值。
 - **测试**：158 → 170（新增 `test_fetch.py` 12 个 + `test_build.py` 增补 3 个；`test_agent.py` 已迁移函数改指向 `fetch`）。
 
+### 2026-08-16（第三次深呼吸，0.1.16 发布前）
+
+- **重复代码消除**：`build/wine.py` 里自己重写了 `run()`（返回三元组），与 `util.run()` 重复 → 把 wine 的特殊需求（`drop_stderr` 丢 stderr 防 fixme 刷爆 pipe、`errors="replace"` 容错 GBK 解码）**合并进 `util.run`**，wine.py 改为复用 `util.run` 返回的 `CmdResult`。
+- **`.gitignore` 大坑修复**：`build/` 规则误伤 `src/bropp/build/` 源码目录（整个 adinstall 核心从未进 git）→ 改 `/build/` 锚定根目录（已在上一 commit 修复）。
+- **文档偏差**：DEVAGENT 架构图 `build/` 仍标「wine 待做」、缺 `fetch.py`/`websearch.py`、`commands/` 描述过时 → 已同步。
+- **搜索引擎插件化**：`websearch.py` 的引擎改成 `search_engines/` 目录下「单个文件 = 一个引擎」的插件架构（`discover()` 自动发现），核心 `websearch.py` 只做聚合/去重/排序。
+- **千帆合法 API 替换百度 tn=json**：新增 `search_engines/baidu_qianfan.py`（千帆智能搜索 API，`search.baidu_api_key_env` 配 api-key，留空不启用）；百度 tn=json 方案移到 `external/baidu_tnjson.py`（不进包、不打包、不被 discover）。
+- **测试**：198 → 200（`test_websearch.py` 改 parse_qianfan + 新增无 api-key 返回空测试）。
+
 ### 2026-08-15（配置结构重排）
 
 - **目标**：让 `config --dump` 按「常用 → 进阶 → 危险」分区，帮用户快速定位要改的项。
@@ -195,7 +204,7 @@ src/bropp/
 - **工程坑（已规避）**：wine 中文输出 GBK 需 `errors="replace"`；fixme 日志刷爆 pipe 需丢 stderr；wineboot 首次弹 mono/gecko 提示。
 - **测试**：188 → 198（新增 `test_wine.py` 10 项：PE 依赖、打包器识别、静默参数、依赖分类、兼容性预判）。
 
-## 测试结果（当前 198 个，全绿）
+## 测试结果（当前 200 个，全绿）
 
 | 文件 | 数量 | 覆盖内容 |
 |------|------|----------|
@@ -209,7 +218,7 @@ src/bropp/
 | `tests/test_rank.py` | 8 | 相关度打分（精确名/前缀/整词/子串/描述/votes 平局/多词/大小写） |
 | `tests/test_score.py` | 14 | 综合评分（减分/加分/AI 只减分/阈值边界/clamp/理由/标签） |
 | `tests/test_agent.py` | 19 | agent 循环/工具协议解析/白名单/步数上限/中止/ask_user 预留/SSRF URL 校验 |
-| `tests/test_websearch.py` | 6 | 百度 JSON 解析/必应 RSS 解析/URL 去重/官方度加权 |
+| `tests/test_websearch.py` | 8 | 千帆解析/必应 RSS 解析/URL 去重/官方度加权/插件发现/无 api-key 返回空 |
 | `tests/test_adsearch.py` | 7 | npm/GitHub 解析、模式库匹配、点分提取、InstallTarget、recon prompt |
 | `tests/test_update.py` | 6 | `find_outdated`（vercmp 语义）、`_hash` |
 | `tests/test_version.py` | 7 | Arch 版本比较（epoch/pkgver/pkgrel/prerelease） |

@@ -1,22 +1,34 @@
-from bropp.websearch import _dedup, _official_score, parse_baidu, parse_bing
+from bropp.search_engines import discover
+from bropp.search_engines.baidu_qianfan import parse_qianfan
+from bropp.search_engines.bing import parse_bing
+from bropp.websearch import _dedup, _official_score
 
 
-def test_parse_baidu():
+def test_discover_finds_engines():
+    engines = discover()
+    assert "baidu" in engines
+    assert "bing" in engines
+    # 每个引擎都暴露 search 函数
+    for module in engines.values():
+        assert hasattr(module, "search")
+
+
+def test_parse_qianfan():
     data = {
-        "feed": {
-            "entry": [
-                {"title": "Arch Linux", "url": "https://archlinux.org/", "abs": "网站"},
-                {"title": "", "url": "https://empty", "abs": ""},
-                {"title": "GitHub", "url": "https://github.com/topics/arch-linux", "abs": "topic"},
-            ]
-        }
+        "references": [
+            {"title": "Arch Linux", "url": "https://archlinux.org/", "snippet": "网站"},
+            {"title": "", "url": "https://empty", "snippet": ""},
+            {"title": "GitHub", "url": "https://github.com/topics/arch-linux", "content": "topic 内容"},
+        ]
     }
-    results = parse_baidu(data)
+    results = parse_qianfan(data)
     assert len(results) == 2
     assert results[0]["title"] == "Arch Linux"
     assert results[0]["url"] == "https://archlinux.org/"
     assert results[0]["engine"] == "baidu"
     assert results[0]["content"] == "网站"
+    # 无 snippet 时回退用 content
+    assert results[1]["content"] == "topic 内容"
 
 
 def test_parse_bing():
@@ -38,6 +50,14 @@ def test_parse_bing():
 
 def test_parse_bing_invalid_xml():
     assert parse_bing("not xml") == []
+
+
+def test_qianfan_search_no_api_key_returns_empty(monkeypatch):
+    from bropp.search_engines import baidu_qianfan
+
+    # 未配置 api-key 环境变量名 → 静默返回空（视为未启用）
+    monkeypatch.setattr(baidu_qianfan, "_api_key", lambda: "")
+    assert baidu_qianfan.search("测试") == []
 
 
 def test_dedup():

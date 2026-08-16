@@ -20,7 +20,6 @@ compat_risks）无副作用、可单测；run_pipeline 是编排层。
 
 from __future__ import annotations
 
-import subprocess
 import time
 from pathlib import Path
 
@@ -30,34 +29,7 @@ from ..models import PackageRecord, Source
 from ..paths import BROREMOVE, cache_home
 from ..render import detail, error, phase, warn
 from ..state import StateStore
-
-
-def run(cmd: list[str], *, timeout: int = 120, env: dict | None = None, drop_stderr: bool = False) -> tuple[int, str, str]:
-    """跑外部命令，返回 (returncode, stdout, stderr)，不抛异常。
-
-    drop_stderr=True 时丢弃 stderr（wine fixme 日志刷爆 pipe 会卡死）。
-    wine 中文输出是 GBK，用 errors="replace" 容错解码避免 UnicodeDecodeError。
-    """
-    import os
-
-    full_env = dict(os.environ)
-    if env:
-        full_env.update(env)
-    try:
-        p = subprocess.run(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL if drop_stderr else subprocess.PIPE,
-            timeout=timeout,
-            env=full_env,
-        )
-        stdout = p.stdout.decode("utf-8", errors="replace") if p.stdout else ""
-        stderr = p.stderr.decode("utf-8", errors="replace") if p.stderr else ""
-        return p.returncode, stdout, stderr
-    except FileNotFoundError:
-        return 127, "", f"command not found: {cmd[0]}"
-    except subprocess.TimeoutExpired:
-        return 124, "", f"timeout: {' '.join(cmd)}"
+from ..util import run
 
 
 # --------------------------------------------------------------------------
@@ -70,11 +42,11 @@ def pe_imports(exe: str) -> list[str]:
     用 objdump -p 解析；非 PE 或失败返回空列表。这是判断「是否需要
     .NET(mscoree) / VC++(vcruntime) / DirectX(d3d*)」的确定性依据。
     """
-    rc, out, _ = run(["objdump", "-p", exe], timeout=30)
-    if rc != 0:
+    result = run(["objdump", "-p", exe], timeout=30)
+    if not result.ok:
         return []
     dlls: set[str] = set()
-    for line in out.splitlines():
+    for line in result.stdout.splitlines():
         if "DLL Name:" in line:
             name = line.split("DLL Name:", 1)[1].strip()
             if name:
@@ -84,10 +56,10 @@ def pe_imports(exe: str) -> list[str]:
 
 def detect_installer(exe: str) -> str | None:
     """判断安装包类型：'nsis' / 'inno' / 'msi' / None（未识别）。"""
-    rc, out, _ = run(["strings", "-n", "8", exe], timeout=30)
-    if rc != 0:
+    result = run(["strings", "-n", "8", exe], timeout=30)
+    if not result.ok:
         return None
-    low = out.lower()
+    low = result.stdout.lower()
     if "nullsoft" in low or "nsis" in low or "narchive" in low:
         return "nsis"
     if "inno setup" in low or "innosetup" in low or "wizardimage" in low:
@@ -159,21 +131,21 @@ def create_prefix(prefix: Path, arch: str = "win64") -> tuple[bool, str]:
     if arch == "win32":
         env["WINEARCH"] = "win32"
     prefix.mkdir(parents=True, exist_ok=True)
-    rc, _, err = run(["wineboot", "--init"], timeout=180, env=env, drop_stderr=True)
-    if rc != 0:
-        return False, err.strip()[-300:]
+    result = run(["wineboot", "--init"], timeout=180, env=env, drop_stderr=True)
+    if not result.ok:
+        return False, result.stderr.strip()[-300:]
     return True, ""
 
 
 def set_dpi(prefix: Path, scale: int) -> tuple[bool, str]:
     """写 DPI 缩放（LogPixels）到 prefix 注册表。"""
-    rc, _, err = run(
+    result = run(
         ["wine", "reg", "add", r"HKCU\Control Panel\Desktop", "/v", "LogPixels",
          "/t", "REG_DWORD", "/d", str(scale), "/f"],
         timeout=60, env=_wine_env(prefix), drop_stderr=True,
     )
-    if rc != 0:
-        return False, err.strip()[-300:]
+    if not result.ok:
+        return False, result.stderr.strip()[-300:]
     return True, ""
 
 
@@ -241,9 +213,9 @@ def run_pipeline(target) -> None:
     args = silent_args(installer)
     timeout = int(wine_cfg.get("timeout", 600))
     detail(f"静默安装：wine {exe_path.name} {' '.join(args)}")
-    rc, _, err = run(["wine", str(exe_path), *args], timeout=timeout, env=_wine_env(prefix), drop_stderr=True)
-    if rc != 0:
-        error(f"wine 安装失败（返回码 {rc}）：{err.strip()[-500:]}")
+    result = run(["wine", str(exe_path), *args], timeout=timeout, env=_wine_env(prefix), drop_stderr=True)
+    if not result.ok:
+        error(f"wine 安装失败（返回码 {result.returncode}）：{result.stderr.strip()[-500:]}")
         return
 
     # 5. 记状态库（source=wine）+ 生成 .BROREMOVE（删 prefix）

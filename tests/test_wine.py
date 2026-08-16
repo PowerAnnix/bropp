@@ -11,13 +11,18 @@ from bropp.build.wine import (
     pe_imports,
     silent_args,
 )
+from bropp.util import CmdResult
+
+
+def _result(rc: int, stdout: str = "", stderr: str = "") -> CmdResult:
+    return CmdResult(rc, stdout, stderr)
 
 
 def test_pe_imports(monkeypatch):
     from bropp.build import wine as w
 
     def fake_run(cmd, **kwargs):
-        return (0, "DLL Name: kernel32.dll\nDLL Name: mscoree.dll\nDLL Name: kernel32.dll\n", "")
+        return _result(0, "DLL Name: kernel32.dll\nDLL Name: mscoree.dll\nDLL Name: kernel32.dll\n")
 
     monkeypatch.setattr(w, "run", fake_run)
     assert pe_imports("foo.exe") == ["kernel32.dll", "mscoree.dll"]  # 去重 + 排序
@@ -26,28 +31,28 @@ def test_pe_imports(monkeypatch):
 def test_pe_imports_failure(monkeypatch):
     from bropp.build import wine as w
 
-    monkeypatch.setattr(w, "run", lambda cmd, **kw: (1, "", "err"))
+    monkeypatch.setattr(w, "run", lambda cmd, **kw: _result(1, stderr="err"))
     assert pe_imports("foo.exe") == []
 
 
 def test_detect_installer_nsis(monkeypatch):
     from bropp.build import wine as w
 
-    monkeypatch.setattr(w, "run", lambda cmd, **kw: (0, "NullsoftInst ... nsis stuff", ""))
+    monkeypatch.setattr(w, "run", lambda cmd, **kw: _result(0, "NullsoftInst ... nsis stuff"))
     assert detect_installer("x.exe") == "nsis"
 
 
 def test_detect_installer_inno(monkeypatch):
     from bropp.build import wine as w
 
-    monkeypatch.setattr(w, "run", lambda cmd, **kw: (0, "Inno Setup wizard", ""))
+    monkeypatch.setattr(w, "run", lambda cmd, **kw: _result(0, "Inno Setup wizard"))
     assert detect_installer("x.exe") == "inno"
 
 
 def test_detect_installer_unknown(monkeypatch):
     from bropp.build import wine as w
 
-    monkeypatch.setattr(w, "run", lambda cmd, **kw: (0, "nothing here", ""))
+    monkeypatch.setattr(w, "run", lambda cmd, **kw: _result(0, "nothing here"))
     assert detect_installer("x.exe") is None
 
 
