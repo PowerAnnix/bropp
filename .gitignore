@@ -9,7 +9,6 @@ dist/
 
 # 虚拟环境与 uv
 .venv/
-uv.lock
 
 # 编辑器
 .idea/

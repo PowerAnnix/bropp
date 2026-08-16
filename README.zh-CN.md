@@ -8,6 +8,20 @@
 
 ---
 
+## 安装
+
+环境要求：Arch Linux（或衍生版）、Python ≥ 3.12、[uv](https://docs.astral.sh/uv/)，以及 [依赖](#依赖运行环境) 中列出的系统工具。
+
+```bash
+sudo pacman -S uv          # 如果没有 uv 先装它
+uv tool install git+https://github.com/PowerAnnix/bropp
+bropp --version
+```
+
+> 想从 release 包安装？从 [Releases](https://github.com/PowerAnnix/bropp/releases) 下载 `bropp-0.2.0b0-py3-none-any.whl`，然后运行 `uv tool install ./bropp-0.2.0b0-py3-none-any.whl`。
+
+---
+
 ## 开发前言：我们要解决什么问题
 
 ### 背景
@@ -306,4 +320,4 @@ bropp 把 pacman / paru 的常用 flag 映射到对应子命令，**语义与原
 
 ## 许可证
 
-[MIT](LICENSE) © 2026 PowerAnnix
+[MIT](LICENSE) © 2026 Ziyu Sun

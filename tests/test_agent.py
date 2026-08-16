@@ -123,6 +123,15 @@ def test_run_readonly_whitelist():
     assert "不是只读子命令" in t.handler({"cmd": ["pacman", "-S", "foo"]})
 
 
+def test_run_readonly_path_guard(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    t = build_tools()["run_readonly"]
+    assert "超出缓存目录" in t.handler({"cmd": ["cat", "/etc/shadow"]})
+    assert "超出缓存目录" in t.handler({"cmd": ["file", "/home/u/.ssh/id_rsa"]})
+    assert "超出缓存目录" in t.handler({"cmd": ["grep", "x", "/etc/passwd"]})
+    assert "超出缓存目录" in t.handler({"cmd": ["cat", "../../../etc/passwd"]})
+
+
 def test_write_script_path_escape_blocked(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
     t = build_tools()["write_script"]

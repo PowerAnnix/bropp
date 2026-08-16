@@ -1,0 +1,62 @@
+name: Bug report
+description: Report a bug or unexpected behavior
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing bropp! The more reproducible the report, the faster we can fix it.
+  - type: input
+    id: version
+    attributes:
+      label: bropp version
+      description: Output of `bropp --version`
+      placeholder: "bropp 0.2.0-beta"
+    validations:
+      required: true
+  - type: input
+    id: distro
+    attributes:
+      label: Distro & pacman version
+      description: e.g. Arch Linux + pacman 7.0.0 — this matters a lot for Arch-specific bugs
+      placeholder: "Arch Linux, pacman 7.0.0"
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: The exact command(s) you ran
+      placeholder: "1. bropp -Ss foo\n2. bropp install foo\n3. ..."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior / error output
+      description: Paste the full output or traceback
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: Config (redact secrets)
+      description: Output of `bropp config`, with API keys / proxy / personal paths removed
+      render: text
+    validations:
+      required: false
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Anything else — proxy in use? network conditions? wine / flatpak versions?
+    validations:
+      required: false

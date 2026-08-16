@@ -10,12 +10,15 @@ Design points (see DevelopingNotes "Agent implementation plan"):
 from __future__ import annotations
 
 import json
+import os
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Callable
 
 from .llm import LLM
 from .net import make_client
+from .paths import cache_home
 from .util import run
 
 
@@ -147,6 +150,24 @@ _READONLY_ALLOWED: dict[str, set[str]] = {
     "pacman": {"-Si", "-Ss", "-Qi", "-Qs", "-Qm"},
 }
 
+# read-only commands that take file/dir path arguments: their paths must resolve inside the
+# cache directory, otherwise an LLM (possibly prompt-injected) could read arbitrary system files
+# (e.g. `cat /etc/shadow`, `file ~/.ssh/id_rsa`) under the cover of a "read-only" tool.
+_PATH_GUARDED = {"file", "cat", "grep"}
+
+
+def _path_in_cache(p: str) -> bool:
+    """Whether a path argument resolves inside the cache directory (blocks arbitrary file reads)."""
+    base = cache_home().resolve()
+    try:
+        t = Path(p).expanduser()
+        if not t.is_absolute():
+            t = base / t
+        t = t.resolve()
+    except (OSError, RuntimeError, ValueError):
+        return False
+    return str(t).startswith(str(base) + os.sep) or t == base
+
 
 def _strip_html(text: str) -> str:
     """Roughly strip HTML tags to obtain plain text."""
@@ -246,11 +267,20 @@ def _run_readonly(arg: dict) -> str:
         return f"error: 命令 {prog} 不在只读白名单（可用：{', '.join(_READONLY_ALLOWED)}）"
     if allowed and len(cmd) >= 2 and cmd[1] not in allowed:
         return f"error: {prog} {cmd[1]} 不是只读子命令"
+    cwd = None
+    if prog in _PATH_GUARDED:
+        paths = [a for a in cmd[1:] if not a.startswith("-")]
+        if prog == "grep" and paths:
+            paths = paths[1:]  # first non-flag arg is the pattern, not a path
+        for p in paths:
+            if not _path_in_cache(p):
+                return f"error: 路径参数 {p} 超出缓存目录"
+        cwd = str(cache_home())
     try:
         timeout = int(arg.get("timeout", 30))
     except (TypeError, ValueError):
         timeout = 30
-    result = run(cmd, timeout=timeout)
+    result = run(cmd, timeout=timeout, cwd=cwd)
     if not result.ok:
         return f"error: {result.stderr.strip()[:200]}"
     return result.stdout[:3000] or "(无输出)"

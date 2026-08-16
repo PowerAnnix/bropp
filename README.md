@@ -8,6 +8,20 @@
 
 ---
 
+## Installation
+
+Requirements: Arch Linux (or a derivative), Python ≥ 3.12, [uv](https://docs.astral.sh/uv/), plus the system tools listed in [Dependencies](#dependencies-runtime-environment).
+
+```bash
+sudo pacman -S uv          # install uv first if you don't have it
+uv tool install git+https://github.com/PowerAnnix/bropp
+bropp --version
+```
+
+> Prefer a release wheel? Download `bropp-0.2.0b0-py3-none-any.whl` from [Releases](https://github.com/PowerAnnix/bropp/releases), then `uv tool install ./bropp-0.2.0b0-py3-none-any.whl`.
+
+---
+
 ## Developer Foreword: What Problem We're Solving
 
 ### Background
@@ -305,4 +319,4 @@ The following problems must be honestly confronted in design and implementation;
 
 ## License
 
-[MIT](LICENSE) © 2026 PowerAnnix
+[MIT](LICENSE) © 2026 Ziyu Sun

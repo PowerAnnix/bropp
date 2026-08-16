@@ -4,6 +4,7 @@ version = "0.2.0-beta"
 description = "Better Replacement Of Paru — an easy, simple, extensible, multi-source, reviewable Arch helper package manager"
 readme = "README.md"
 license = "MIT"
+authors = [{ name = "Ziyu Sun", email = "sunzy0811@gmail.com" }]
 requires-python = ">=3.12"
 keywords = ["arch", "aur", "pacman", "flatpak", "package-manager", "security-review"]
 dependencies = [
@@ -11,6 +12,10 @@ dependencies = [
     "rich>=13.7",
     "httpx>=0.28.1",
 ]
+
+[project.urls]
+Homepage = "https://github.com/PowerAnnix/bropp"
+Issues = "https://github.com/PowerAnnix/bropp/issues"
 
 [project.scripts]
 bropp = "bropp.cli:main"
