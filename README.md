@@ -4,6 +4,8 @@
 > One set of commands to manage the official repository / Flatpak / AUR / self-built packages — lowers the barrier for newcomers, and keeps a fallback ready for the day AUR goes down.
 > Core goal: replace conventional AUR helpers like paru / yay.
 
+> **Languages:** English | [简体中文](README.zh-CN.md)
+
 ---
 
 ## Developer Foreword: What Problem We're Solving
