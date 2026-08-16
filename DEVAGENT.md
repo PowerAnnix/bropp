@@ -121,7 +121,7 @@ Data flow: `cli.py → commands/* → sources/decide/checks/review/execute → s
 ### Built-in search (searxng-go kept only as mechanism reference)
 
 - `web_search` is **built-in** (`src/bropp/websearch.py`), zero external deps. The search engines are now **plugins** (`src/bropp/search_engines/`): `discover()` auto-loads `bing.py` and `baidu_qianfan.py` (Baidu Qianfan legal API via api-key; the old `tn=json` scrape was moved out).
-- searxng-go (`/home/sunzy/项目/searxng-go/`) is kept only as a **mechanism reference**: its core is "engine adapter = build request + parse response".
+- searxng-go is kept only as a **mechanism reference**: its core is "engine adapter = build request + parse response".
 - To add more engines (sogou/360/etc.), add a module under `search_engines/` implementing the adapter interface; `discover()` picks it up automatically.
 
 ## 7. Roadmap (finalized 2026-08-14, all M9-M14 done)
