@@ -15,10 +15,10 @@ Core value (the moat vs paru):
 
 ## 2. Current status
 
-- Version **0.1.18** (`0.1.x` dev/testing, `0.2.0` release)
-- **M0-M14 all done**: skeleton, inventory, review layer (direct LLM), search, install, config, status, remove, update, AUR aggregate scoring, bounded-agent infrastructure, adsearch, report (review history), adinstall (local deb / npm / source / wine / appimage / git repo + bounded retry); plus security hardening (SSRF / prompt injection / build timeout / score deduct-only), update incremental fetch, recursive dependency resolution, semantic version comparison, cache clean, flag mapping, i18n (zh/en)
+- Version **0.2.0-beta** (first beta release)
+- **M0-M14 all done**: skeleton, inventory, review layer (direct LLM), search, install, config, status, remove, update, AUR aggregate scoring, bounded-agent infrastructure, adsearch, report (review history), adinstall (local deb / npm / source / wine / appimage / git repo + bounded retry); plus security hardening (SSRF / prompt injection / build timeout / score deduct-only), update incremental fetch, recursive dependency resolution, semantic version comparison, cache clean, flag mapping, i18n (zh/en), full code comment English translation, bilingual docs
 - **MVP achieved**: bropp alone covers the full "install / remove / update / search / query" workflow
-- **Remaining**: M15 packaging + release
+- **Remaining**: M15 packaging (write PKGBUILD, publish to AUR) before the stable 0.2.0 release
 - Tests **217 all green**
 
 ## 3. Development commands

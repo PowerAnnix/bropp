@@ -2,6 +2,21 @@
 
 本项目遵循[语义化版本](https://semver.org/lang/zh-CN/)：`0.1.x` 为开发测试阶段，`0.2.0` 起转为正式版。
 
+## [0.2.0-beta] - 2026-08-16
+
+首个 beta 发布版，可上传 GitHub。
+
+### 新增
+
+- **zh/en 双语机制**：新增 `i18n.py` 轻量双语文案表（`T(key, **kw)` 按 `config.language` 切换）；所有用户可见 UI 文案（render/commands/build 各层）统一走 `T()`；LLM 提示层、确定性检查 message/tag 标识、业务数据有意保留中文。
+- **代码注释/docstring 全部英文化**（54 个文件，约 300+ 处）。
+
+### 变更
+
+- **文档双语**：README / TESTS / CHANGELOG 采用「英文主文档 + `.zh-CN.md` 中文镜像」；README 加语言切换链接。
+- **DEVAGENT.md** 更新至 0.1.18 状态并英文化；删除 DEVJOURNAL.md 与 DevelopingNotes.md。
+- **pyproject.toml**：补 `keywords`、英文 `description`。
+
 ## [0.1.18] - 2026-08-16
 
 ### 变更

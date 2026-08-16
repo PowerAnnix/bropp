@@ -2,6 +2,21 @@
 
 This project follows [Semantic Versioning](https://semver.org/): `0.1.x` is the development/testing phase, and `0.2.0` onward is the stable release.
 
+## [0.2.0-beta] - 2026-08-16
+
+First beta release, ready to publish to GitHub.
+
+### Added
+
+- **zh/en bilingual i18n**: new `i18n.py` lightweight bilingual string table (`T(key, **kw)` switches by `config.language`); all user-facing UI strings (render/commands/build layers) go through `T()`; the LLM prompt layer, deterministic check message/tag identifiers, and business data intentionally stay Chinese.
+- **Code comments/docstrings fully translated to English** (54 files, ~300+ occurrences).
+
+### Changed
+
+- **Docs bilingual**: README / TESTS / CHANGELOG now have an English primary document + a `.zh-CN.md` Chinese mirror; README adds a language-switch link.
+- **DEVAGENT.md** updated to 0.1.18 state and translated to English; removed DEVJOURNAL.md and DevelopingNotes.md.
+- **pyproject.toml**: added `keywords`, English `description`.
+
 ## [0.1.18] - 2026-08-16
 
 ### Changed
