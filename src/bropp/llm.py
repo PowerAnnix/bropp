@@ -10,14 +10,7 @@ import os
 
 import httpx
 
-# 常用提供商的 OpenAI 兼容 base_url（base_url 留空时按 provider 取默认）
-PROVIDER_BASE_URLS = {
-    "deepseek": "https://api.deepseek.com/v1",
-    "openai": "https://api.openai.com/v1",
-    "groq": "https://api.groq.com/openai/v1",
-    "moonshot": "https://api.moonshot.cn/v1",
-    "ollama": "http://localhost:11434/v1",
-}
+from .settings import PROVIDER_BASE_URLS  # 内置默认表统一在 settings.py 维护
 
 
 class LLM:

@@ -99,5 +99,8 @@ def _save_and_show(target: InstallTarget) -> None:
     detail(f"依赖 {', '.join(target.deps_hint) if target.deps_hint else '（无）'}")
     detail(f"更新策略 {target.update_strategy or '（未定）'}")
     detail(f"已落盘 {path}")
-    # 下一步提示：adinstall 当前只吃本地文件，网络直链下载尚未接通
-    detail(f"下一步：下载得到本地文件后 `adinstall /path/to/文件`（当前 adinstall 仅支持本地文件）")
+    # 下一步提示：有直链（asset_url 非空）可直接 adinstall 下载+装；无直链引导用户自行下载本地文件
+    if target.asset_url:
+        detail(f"下一步：`bropp adinstall {target.name}`（将自动下载并安装）")
+    else:
+        detail(f"下一步：去官网下载得到本地文件后 `bropp adinstall /path/to/文件`")

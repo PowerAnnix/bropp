@@ -141,6 +141,38 @@ _DEP_FIELD_RE = re.compile(
 )
 
 
+def check_blocked_source(sources: list[str], blocked: list[str]) -> list[dict]:
+    """检测 source 列表是否命中「已知被污染下载源」黑名单。
+
+    用于 AUR 提取（aur-extract）场景：当用户不信任某个 AUR 仓库、想从其
+    PKGBUILD 提取「官方上游 source」自己构建时，先核对 source 是否指向
+    已知毒库（域名 / 仓库 URL 前缀）。命中则产出 high 红旗，调用方据此
+    拒绝提取并建议改从 git / 其他途径获取，而非继续沿用被污染的 source。
+
+    匹配规则（子串/前缀命中即算）：
+    - blocked 里每一项是域名（如 "evil.example.com"）或 URL 前缀；
+    - source 里任何 URL 的 host 或完整 URL 含该片段即命中。
+    纯函数，便于单测；blocked 为空时直接返回空（无红旗）。
+    """
+    findings: list[dict] = []
+    if not blocked:
+        return findings
+    lowered = [b.lower() for b in blocked if b]
+    for src in sources:
+        s = src.lower()
+        for b in lowered:
+            if b in s:
+                findings.append(
+                    {
+                        "severity": "high",
+                        "tag": "毒库",
+                        "message": f"source 指向已知被污染下载源：{src}（命中黑名单 {b}）",
+                    }
+                )
+                break  # 一条 source 命中一次即可，不重复报
+    return findings
+
+
 def parse_depends(text: str) -> list[str]:
     """解析 PKGBUILD 的 depends / makedepends / checkdepends，返回纯净包名（去版本约束、去重）。
 

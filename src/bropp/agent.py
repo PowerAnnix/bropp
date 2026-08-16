@@ -9,18 +9,13 @@
 
 from __future__ import annotations
 
-import ipaddress
 import json
 import re
-import socket
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Callable
-from urllib.parse import urlparse
 
 from .llm import LLM
 from .net import make_client
-from .paths import cache_home
 from .util import run
 
 
@@ -153,15 +148,6 @@ _READONLY_ALLOWED: dict[str, set[str]] = {
 }
 
 
-def _safe_target(dest: str) -> Path | None:
-    """把缓存目录内的相对路径解析为绝对路径；越界返回 None。"""
-    base = cache_home().resolve()
-    target = (base / dest).resolve() if dest else base
-    if not str(target).startswith(str(base) + "/") and target != base:
-        return None
-    return target
-
-
 def _strip_html(text: str) -> str:
     """粗略去 HTML 标签，得到纯文本。"""
     text = re.sub(r"<script[\s\S]*?</script>", " ", text, flags=re.IGNORECASE)
@@ -172,49 +158,6 @@ def _strip_html(text: str) -> str:
     text = re.sub(r"&gt;", ">", text)
     text = re.sub(r"\s+", " ", text)
     return text.strip()
-
-
-def _is_private_ip(ip_str: str) -> bool:
-    """判断 IP 是否属于内网 / 环回 / 链路本地 / 保留等非公网地址（纯函数，便于测试）。"""
-    ip = ipaddress.ip_address(ip_str)
-    return not ip.is_global
-
-
-def _check_public_url(url: str) -> str | None:
-    """校验 URL 只指向公网地址；合法返回 None，否则返回错误说明。
-
-    防 SSRF：agent 的 web_fetch / download 工具由 LLM 给 URL，可能被诱导
-    访问本机（127.0.0.1 / ::1）、内网（10/8、172.16/12、192.168/16）、
-    云元数据地址（169.254.169.254）等。规则：
-    - 仅允许 http/https；
-    - 主机名解析出的 IP 若有任一非公网（is_global=False）即拒绝；
-    - localhost / *.localhost / *.local 直接拒绝。
-    解析失败时**放行**（而非拒绝）：真正的 SSRF 目标（内网 IP 字面量、
-    localhost、云元数据 IP）都不依赖 DNS 解析，能在此被拦；而公网域名在
-    代理环境（[network] proxy）下本地直连解析常失败/被污染，若 fail-closed
-    会误伤正常抓取。放行后由下游 httpx（走代理）决定成败。
-    已知残余风险：DNS 重绑定（解析与连接时二次解析不一致）属 TOCTOU，
-    需在连接层钉 IP 才能彻底解决。
-    """
-    try:
-        p = urlparse(url)
-    except ValueError:
-        return "无效 URL"
-    if p.scheme not in ("http", "https"):
-        return "仅允许 http/https"
-    host = p.hostname
-    if not host:
-        return "缺少主机名"
-    if host == "localhost" or host.endswith(".localhost") or host.endswith(".local"):
-        return "禁止访问本机/内网地址"
-    try:
-        infos = socket.getaddrinfo(host, None)
-    except socket.gaierror:
-        return None
-    for info in infos:
-        if _is_private_ip(info[4][0]):
-            return "禁止访问内网/保留地址"
-    return None
 
 
 def _agent_limits() -> tuple[bool, int, int]:
@@ -250,7 +193,9 @@ def _web_fetch(arg: dict) -> str:
         return "error: 缺少 url"
     allow_private, fetch_max, _ = _agent_limits()
     if not allow_private:
-        err = _check_public_url(url)
+        from . import fetch
+
+        err = fetch.check_public_url(url)
         if err:
             return f"error: {err}"
     try:
@@ -270,37 +215,23 @@ def _web_fetch(arg: dict) -> str:
 
 
 def _download(arg: dict) -> str:
+    """下载到缓存（agent 白名单工具入口）。
+
+    薄封装：真正逻辑在 fetch.download_to_cache（与 adinstall 共用的统一下载），
+    这里只把结果翻译成「给 LLM 看的文本」——LLM 需要知道下载是否成功、落在哪，
+    而 adinstall 需要的是 Path 结果，故两层返回形态不同、内核同一。
+    """
     url = str(arg.get("url", "")).strip()
     dest = str(arg.get("dest", "")).strip()
     if not url:
         return "error: 缺少 url"
-    allow_private, _, download_max = _agent_limits()
-    if not allow_private:
-        err = _check_public_url(url)
-        if err:
-            return f"error: {err}"
-    target = _safe_target(dest)
-    if target is None:
-        return "error: 目标路径超出缓存目录"
-    if not dest:
-        target = target / Path(url.split("?")[0]).name
+    from . import fetch
+
+    allow_private, _, _ = _agent_limits()
     try:
-        with make_client() as client:
-            with client.stream("GET", url, follow_redirects=True) as resp:
-                resp.raise_for_status()
-                target.parent.mkdir(parents=True, exist_ok=True)
-                written = 0
-                with open(target, "wb") as f:
-                    for chunk in resp.iter_bytes():
-                        written += len(chunk)
-                        if written > download_max:
-                            # 超限：删掉半截文件，避免留下坏数据
-                            f.close()
-                            target.unlink(missing_ok=True)
-                            return f"error: 下载超过上限 {download_max} 字节，已中止"
-                        f.write(chunk)
-    except Exception as e:
-        return f"error: 下载失败：{e}"
+        target = fetch.download_to_cache(url, dest, allow_private=allow_private)
+    except fetch.DownloadError as e:
+        return f"error: {e}"
     return f"已下载到 {target}（{target.stat().st_size} 字节）"
 
 
@@ -329,7 +260,9 @@ def _write_script(arg: dict) -> str:
     content = str(arg.get("content", ""))
     if not path:
         return "error: 缺少 path"
-    target = _safe_target(path)
+    from . import fetch
+
+    target = fetch._safe_target(path)
     if target is None:
         return "error: 写入路径超出缓存目录"
     target.parent.mkdir(parents=True, exist_ok=True)

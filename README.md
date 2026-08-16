@@ -208,16 +208,15 @@ bropp 依赖 Arch 生态的系统工具（通过 subprocess 调用）。分「�
 language = "zh"                     # 报告语言：zh / en
 confirm = true                      # 是否每次人工确认
 
-channel_priority = ["official", "flatpak", "aur"]   # 渠道优先级（advanced）
-
-[sources]                           # 启用 / 禁用源
-official = true
-flatpak = true
-aur = true
-
 [network]
 proxy = ""                          # 代理，如 http://127.0.0.1:7890
 timeout = 15.0                      # 通用网络超时（秒）
+
+[sources]                           # 启用 / 禁用源 + 渠道优先级
+official = true
+flatpak = true
+aur = true
+channel_priority = ["official", "flatpak", "aur"]   # 渠道优先级（advanced）
 
 [review]                            # LLM 审查引擎
 provider = "deepseek"

@@ -46,12 +46,17 @@ def match(query: str) -> dict | None:
 
 
 def _extract(data: dict, path: str) -> str:
-    """按点分路径从 JSON 提取字符串。"""
+    """按点分路径从 JSON 提取字符串。
+
+    逐层 `.get(part)` 下钻；任何一层不是 dict 就提前返回空串。
+    `data` 在循环中可能变成 None / 非 dict，故用 `object` 标注中间态。
+    """
+    current: object = data
     for part in path.split("."):
-        if not isinstance(data, dict):
+        if not isinstance(current, dict):
             return ""
-        data = data.get(part)
-    return str(data) if isinstance(data, str) else ""
+        current = current.get(part)
+    return str(current) if isinstance(current, str) else ""
 
 
 def fetch_info(entry: dict, timeout: float | None = None) -> dict:

@@ -1,5 +1,13 @@
-from bropp.build import detect_platform
-from bropp.build.build_source import clean_bropbuild, detect_build_system, split_filename
+from bropp import fetch
+from bropp.build import _ensure_local, detect_platform
+from bropp.build.build_source import (
+    clean_bropbuild,
+    clone_source,
+    detect_build_system,
+    git_version,
+    is_git_url,
+    split_filename,
+)
 from bropp.build.convert_deb import (
     builtin_map,
     parse_control,
@@ -13,7 +21,7 @@ from bropp.build.convert_npm import (
     render_bropbuild as render_bropbuild_npm,
     sanitize_npm_version,
 )
-from bropp.models import Platform
+from bropp.models import InstallTarget, Platform
 
 
 def test_parse_control():
@@ -124,3 +132,120 @@ def test_render_bropbuild_npm():
     assert "depends=('nodejs')" in b
     assert 'source=("lodash.tgz")' in b
     assert "/usr/lib/node_modules/nodejs-lodash" in b
+
+
+def test_ensure_local_passthrough_local_path():
+    # 本地路径（非 http(s)）应原样透传，不触发下载
+    t = InstallTarget(name="foo", platform=Platform.CONVERT_DEB, asset_url="/tmp/foo.deb")
+    out = _ensure_local(t)
+    assert out is t
+    assert t.asset_url == "/tmp/foo.deb"
+
+
+def test_ensure_local_downloads_http_url(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+
+    def fake_download(url, max_bytes=None):
+        return fetch.cache_home() / "downloads" / "foo.deb"
+
+    monkeypatch.setattr(fetch, "download_to_cache", fake_download)
+    t = InstallTarget(
+        name="foo",
+        platform=Platform.CONVERT_DEB,
+        asset_url="https://example.com/foo.deb",
+    )
+    out = _ensure_local(t)
+    assert out is t
+    assert t.asset_url.startswith(str(tmp_path))  # 已替换为本地绝对路径
+
+
+def test_ensure_local_download_failure_returns_none(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+
+    def boom(url, max_bytes=None):
+        raise fetch.DownloadError("网络错误")
+
+    monkeypatch.setattr(fetch, "download_to_cache", boom)
+    t = InstallTarget(name="foo", platform=Platform.CONVERT_DEB, asset_url="https://example.com/foo.deb")
+    assert _ensure_local(t) is None
+
+
+# ── build-source git 上游 ──
+
+def test_is_git_url_true_cases():
+    # git 专属协议 / .git 结尾 / 知名托管平台 owner/repo 形态
+    assert is_git_url("git@github.com:user/repo.git")
+    assert is_git_url("ssh://git@github.com/user/repo.git")
+    assert is_git_url("git://github.com/user/repo")
+    assert is_git_url("https://github.com/user/repo")
+    assert is_git_url("https://github.com/user/repo.git")
+    assert is_git_url("https://gitlab.com/user/repo")
+    assert is_git_url("https://gitee.com/user/repo")
+
+
+def test_is_git_url_false_cases():
+    # 宁可漏判、不可误判：普通 http 下载地址 / 本地路径 / 空串都不算 git
+    assert not is_git_url("https://example.com/foo.tar.gz")
+    assert not is_git_url("https://github.com/user/repo/releases/download/v1/foo.tar.gz")
+    assert not is_git_url("/tmp/foo.tar.gz")
+    assert not is_git_url("")
+    assert not is_git_url("foo")
+
+
+def test_git_version_fallback_chain(monkeypatch, tmp_path):
+    # 模拟 git describe 失败 → 回退到 rev-parse；两者都失败 → 固定 1.0
+    from bropp.util import CmdResult
+
+    def fake_run(cmd, cwd=None, timeout=30):
+        if cmd[0] == "git" and "describe" in cmd:
+            return CmdResult(128, "", "fatal: no tags")
+        if cmd[0] == "git" and "rev-parse" in cmd:
+            return CmdResult(0, "abc1234\n", "")
+        return CmdResult(0, "", "")
+
+    monkeypatch.setattr("bropp.build.build_source.run", fake_run)
+    assert git_version(tmp_path) == "abc1234"
+
+
+def test_git_version_ultimate_fallback(monkeypatch, tmp_path):
+    from bropp.util import CmdResult
+
+    def fake_run(cmd, cwd=None, timeout=30):
+        return CmdResult(128, "", "error")
+
+    monkeypatch.setattr("bropp.build.build_source.run", fake_run)
+    assert git_version(tmp_path) == "1.0"
+
+
+def test_clone_source_passes_depth_and_env(monkeypatch, tmp_path):
+    # 验证 clone_source 构造了 --depth 参数、走了代理 env、返回成功
+    from bropp.util import CmdResult
+
+    captured = {}
+
+    def fake_run(cmd, timeout=30, env=None):
+        captured["cmd"] = cmd
+        captured["env"] = env
+        return CmdResult(0, "", "")
+
+    monkeypatch.setattr("bropp.build.build_source.run", fake_run)
+    monkeypatch.setattr("bropp.build.build_source.subprocess_env", lambda: {"https_proxy": "http://p"})
+
+    ok, err = clone_source("https://github.com/u/r", tmp_path / "r", depth=2)
+    assert ok is True
+    assert captured["cmd"][0] == "git"
+    assert "--depth" in captured["cmd"]
+    assert "2" in captured["cmd"]
+    assert captured["env"] == {"https_proxy": "http://p"}
+
+
+def test_clone_source_failure(monkeypatch, tmp_path):
+    from bropp.util import CmdResult
+
+    monkeypatch.setattr(
+        "bropp.build.build_source.run",
+        lambda *a, **k: CmdResult(128, "", "fatal: not found"),
+    )
+    ok, err = clone_source("https://github.com/u/r", tmp_path / "r")
+    assert ok is False
+    assert "not found" in err

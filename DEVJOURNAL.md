@@ -162,7 +162,40 @@ src/bropp/
 - **文档偏差**：README 结构图 `build/` 仍标「未落地」、命令族表 `adinstall` 仍标「未落地」、现状与愿景仍写「adinstall 尚未落地」→ 全部更新为「convert-deb/npm/build-source 已落地，wine 待做」。
 - **新增**：README 补「依赖（运行环境）」节（必需/按需分层 + 缺失时的降级行为）；DEVAGENT 固化「五之二 深呼吸」checklist。
 
-## 测试结果（当前 158 个，全绿）
+### 2026-08-15（第二次深呼吸，交接 agent 接手后）
+
+- **本轮改动**：抽公共下载 `fetch.download_to_cache`（SSRF 校验 + 大小上限 + 代理，与 agent 共用）；`build.dispatch` 加 `_ensure_local` 统一下载前置，打通 `adsearch → adinstall` 网络直链闭环；`build.download_max_bytes` 默认 512MB（adinstall 专用，与 agent 的 50MB 分开）；`PROVIDER_BASE_URLS` 从 `llm.py` 迁到 `settings.py`（单一事实来源）。
+- **深呼吸修补**：① `fetch.py` 的 `allow_private` 用 `is None` 判断但默认 `False`，导致「从 config 读」死代码 → 默认改 `None` 触发回落；② 下载文件原落缓存根目录（与包目录混），且 docstring 误写 `downloads/` → 统一落到 `downloads/` 子目录，修 docstring；③ `build._ensure_local` 里 `536_870_912` 魔法数字 → 改从 `settings.get_setting()` 读默认值。
+- **测试**：158 → 170（新增 `test_fetch.py` 12 个 + `test_build.py` 增补 3 个；`test_agent.py` 已迁移函数改指向 `fetch`）。
+
+### 2026-08-15（配置结构重排）
+
+- **目标**：让 `config --dump` 按「常用 → 进阶 → 危险」分区，帮用户快速定位要改的项。
+- **改动**：① `SETTINGS` 重排为 常用（language/confirm）→ 网络 → LLM → 渠道 → 显示 → 评分 → 构建 → agent → flag 映射；② 新增 `GROUP_TITLES` 分组标题，`sample_toml` 按分组输出；③ `channel_priority` 由裸顶层键迁入 `sources.channel_priority`（唯一读取处 `search.py` 同步改）；④ `cli.flag_map` 由展开子段改为内联 `flag_map = { ... }`（`_emit` 区分「dict 值」与「分组」）。
+- **测试**：170 → 174（`test_settings.py` 新增分组顺序锁定、channel_priority 归位、flag_map 内联 3 项）。
+
+### 2026-08-16（build-source 支持 git 上游）
+
+- **目标**：让只有 git 仓库、无 release tarball 的开源项目（如 lazygit）也能从源码编译安装。
+- **改动**：① `build_source.py` 新增 `is_git_url`（启发式判定，宁可漏判不误判）/ `clone_source`（`git clone --depth` 走代理）/ `git_version`（版本回退链 describe→rev-parse→1.0）；② `_acquire_source` 把三种来源（本地目录/git 仓库/tarball）收敛为同一套「检测构建系统 + 列目录」，源码统一落到 `cache_home()/<name>/`；③ `_llm_generate_bropbuild` 加 `source_mode`（tarball/dir）区分 `.BROPBUILD` 的 source 写法；④ 新增配置 `build.git_depth`（默认 1，advanced）。
+- **测试**：174 → 180（`test_build.py` 新增 is_git_url 正反例、git_version 回退、clone_source 参数/失败 6 项）。
+
+### 2026-08-16（M13 — AUR 提取 aur-extract）
+
+- **定位**：AUR 源被污染后的生存策略——从 PKGBUILD 提取「官方上游 source + sums」（未被污染、客观可验证），交给 LLM 重写 build()/package()，产出 `.BROP*` 自己构建，从此脱离可能持续被污染的 AUR 仓库。
+- **改动**：① `build/aur_extract.py` 流水线（拉 PKGBUILD → `check_blocked_source` 毒库检测 → LLM 翻译 .BROPBUILD → 确认 → makepkg → 记状态库 source=built）；② `checks/pkgbuild.check_blocked_source` 纯函数（source 命中黑名单即 high 红旗）；③ 新增配置 `sources.blocked_sources`（毒库黑名单，danger 档，默认空）；④ `adinstall` 加 `--from {target/local/aur}` 统一来源，`dispatch` 加 AUR_EXTRACT 分支；⑤ 新增 skill `aur_extract.md`。
+- **安全边界**：沿用 source+sums 意味着 source 指向毒源时无法拦截（换源检测在提取场景无旧快照可比），故生成后高亮展示上游 URL + 人工确认闸门不可省；毒库黑名单机制已搭好、初始清单留空待渗透测试阶段填充。
+- **测试**：180 → 188（新增 `test_aur_extract.py` 8 项：source/sums 提取、毒库命中/未命中/空清单/大小写、`--from aur` 分派）。
+
+### 2026-08-16（M14 — wine 平台）
+
+- **定位**：把 Windows 应用（.exe）装进隔离的 wine prefix，是 adinstall 里最复杂、最不可控的一环。
+- **实机验证先行**（`tools/wine_probe.py` 独立脚本，wine-11.14 + Wayland + 4K 屏）：网易云（150MB 全量 NSIS，CEF 内核）装→跑→登录全部成功（wine 模块首个成功案例）；豆包（字节 AI，在线下载器 + PowerShell/WMI 风控 + Electron）崩溃失败——得出兼容性高风险信号：Electron/Chromium + PowerShell/WMI + 在线下载器。DPI 两步法（先 96 软件内开高 DPI 再 192）是关键经验。
+- **落地改动**：① `build/wine.py`（纯函数 `pe_imports`/`detect_installer`/`silent_args`/`classify_deps`/`compat_risks` + prefix 管理 `create_prefix`/`set_dpi`/`has_mono_gecko` + `run_pipeline`）；② 新增配置 `wine.dpi_scale`（默认 96）/`wine.arch`/`wine.timeout`；③ `dispatch` 加 WINE 分支，`.exe`/`.msi` 经 `detect_platform` 自动路由 wine。
+- **工程坑（已规避）**：wine 中文输出 GBK 需 `errors="replace"`；fixme 日志刷爆 pipe 需丢 stderr；wineboot 首次弹 mono/gecko 提示。
+- **测试**：188 → 198（新增 `test_wine.py` 10 项：PE 依赖、打包器识别、静默参数、依赖分类、兼容性预判）。
+
+## 测试结果（当前 198 个，全绿）
 
 | 文件 | 数量 | 覆盖内容 |
 |------|------|----------|
@@ -171,7 +204,7 @@ src/bropp/
 | `tests/test_net.py` | 2 | 代理 URL/子进程环境变量 |
 | `tests/test_decide.py` | 6 | `parse_source`、渠道决策（显式/优先级/未命中） |
 | `tests/test_checks.py` | 26 | pkgbuild 危险模式、metadata、git 单 commit、source/sums 解析与换源 diff、依赖解析、rm-rf/systemd 误报消除 |
-| `tests/test_settings.py` | 5 | schema 默认值、深拷贝独立、档位、示例生成 |
+| `tests/test_settings.py` | 9 | schema 默认值、深拷贝独立、档位、示例生成、分组顺序锁定、channel_priority 归位、flag_map 内联 |
 | `tests/test_state.py` | 10 | 状态库 upsert/get/remove/list_all、损坏 JSON 容错、source_snapshot/review_history 序列化与向后兼容、review_entry |
 | `tests/test_rank.py` | 8 | 相关度打分（精确名/前缀/整词/子串/描述/votes 平局/多词/大小写） |
 | `tests/test_score.py` | 14 | 综合评分（减分/加分/AI 只减分/阈值边界/clamp/理由/标签） |
@@ -181,7 +214,10 @@ src/bropp/
 | `tests/test_update.py` | 6 | `find_outdated`（vercmp 语义）、`_hash` |
 | `tests/test_version.py` | 7 | Arch 版本比较（epoch/pkgver/pkgrel/prerelease） |
 | `tests/test_deps.py` | 6 | 依赖拓扑排序（传递/环降级/外部依赖忽略） |
-| `tests/test_build.py` | 14 | deb control/依赖字段解析、内置映射、版本拆分、`.BROPBUILD` 渲染、platform 检测、npm package.json/包名/版本/渲染、build-source 文件名拆分/构建系统检测/脚本清理 |
+| `tests/test_build.py` | 23 | deb control/依赖字段解析、内置映射、版本拆分、`.BROPBUILD` 渲染、platform 检测、npm package.json/包名/版本/渲染、build-source 文件名拆分/构建系统检测/脚本清理、`_ensure_local`（透传/下载/失败短路）、git 上游（is_git_url 正反例/git_version 回退/clone_source 参数与失败） |
+| `tests/test_fetch.py` | 12 | 统一下载（下载/命名 dest/超限删文件/SSRF 拦截/越界/404/代理调用） |
+| `tests/test_aur_extract.py` | 8 | source/sums 提取、毒库命中/未命中/空清单/大小写、`--from aur` 分派 |
+| `tests/test_wine.py` | 10 | PE 依赖、打包器识别、静默参数、依赖分类、兼容性预判 |
 | `tests/test_skills.py` | 1 | skills 4 个指令模板均可加载 |
 
 运行方式：`uv run pytest`（依赖 `pytest`，dev 依赖）。

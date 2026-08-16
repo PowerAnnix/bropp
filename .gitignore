@@ -4,7 +4,8 @@ __pycache__/
 *.egg-info/
 .pytest_cache/
 dist/
-build/
+# 只忽略根目录的构建产物目录（不能写 build/，否则会误伤 src/bropp/build/ 源码目录）
+/build/
 
 # 虚拟环境与 uv
 .venv/
@@ -13,3 +14,6 @@ uv.lock
 # 编辑器
 .idea/
 .vscode/
+
+# 测试用的 Windows 安装包（体积大，不进仓库）
+wine-testing/

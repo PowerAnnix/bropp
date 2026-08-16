@@ -201,4 +201,20 @@
 
 **状态**：思想已记录，未排期。
 
+### 2026-08-16 · 搜索引擎：百度 tn=json → 千帆合法 API · 待办
+
+- **问题**：当前 `websearch.py` 的百度引擎用 `https://www.baidu.com/s?tn=json` 直接抓取搜索结果，属非官方接口、不打算开源。
+- **目标**：换成百度千帆**合法智能搜索 API**（需 api-key），开源合规。
+- **已调研的接口要点**（千帆文档）：
+  - 接口：`POST https://qianfan.baidubce.com/v2/ai_search/web_search`
+  - 鉴权：`Authorization: Bearer <API Key>`
+  - 请求体：`{"messages": [{"role": "user", "content": query}], "search_source": "baidu_search_v2", "resource_type_filter": [{"type": "web", "top_k": 10}]}`
+  - 返回：`references: [{title, url, snippet, content, ...}]`
+  - 免费额度：每月 1500 次。
+- **实现约定（已定）**：
+  - api-key 参照 `review.api_key_env` 套路，新增配置 `search.baidu_api_key_env`；**留空默认不启用百度搜索**（仅剩 bing）。
+  - 删除代码里的百度 `tn=json` 方案（`parse_baidu` / `_search_baidu`）。
+  - 留存：改之前先 `git tag` 打一个 tag 保存「百度 tn=json」版本（如 `baidu-tnjson`）。
+- **状态**：待办（beta 发布后处理）。
+
 ---

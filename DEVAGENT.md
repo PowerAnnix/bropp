@@ -104,10 +104,10 @@ src/bropp/
 
 ### 网络代理
 
-- 可用代理：`http://10.10.12.27:7897`，可访问 Google、AUR 等被墙/国内直连不稳的站点。
+- 国内访问 Google、AUR、GitHub 等站点常需代理；可用代理地址由开发者自行维护（不写入仓库，避免泄露内网 IP）。
 - 终端全局用法：
   ```bash
-  export https_proxy=http://10.10.12.27:7897 http_proxy=http://10.10.12.27:7897
+  export https_proxy=<你的代理地址> http_proxy=<你的代理地址>
   ```
 - bropp 内：写进 `~/.config/bropp/config.toml` 的 `[network] proxy`，httpx 与子进程（git/flatpak）都会走它。
 

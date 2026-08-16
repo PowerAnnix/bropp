@@ -1,14 +1,17 @@
+from bropp import fetch
 from bropp.agent import (
     AgentResult,
     Tool,
-    _check_public_url,
-    _is_private_ip,
-    _safe_target,
     build_system_prompt,
     build_tools,
     parse_agent_output,
     run_agent,
 )
+
+# 下载/SSRF 内核已抽到 bropp.fetch，agent 的私有函数删除，测试直接指向 fetch
+_check_public_url = fetch.check_public_url
+_is_private_ip = fetch._is_private_ip
+_safe_target = fetch._safe_target
 
 
 class FakeLLM:
@@ -166,5 +169,5 @@ def test_check_public_url_allows_on_dns_failure(monkeypatch):
     def boom(host, *args, **kwargs):
         raise socket_mod.gaierror("getaddrinfo failed")
 
-    monkeypatch.setattr("bropp.agent.socket.getaddrinfo", boom)
+    monkeypatch.setattr("bropp.fetch.socket.getaddrinfo", boom)
     assert _check_public_url("http://example.com/") is None

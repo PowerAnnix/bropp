@@ -62,11 +62,18 @@ def adsearch(query: str = typer.Argument(..., help="需求或软件名")) -> Non
 
 
 @app.command()
-def adinstall(pkg: str = typer.Argument(..., help="本地文件路径（如 xxx.deb）或 adsearch 产出的包名")) -> None:
-    """高危命令：把非 Arch 生态的软件包（deb 等）转成 pacman 包并安装。"""
+def adinstall(
+    pkg: str = typer.Argument(..., help="本地文件路径（如 xxx.deb）、目录、AUR 包名、或 adsearch 产出的包名"),
+    source: str = typer.Option(
+        "target",
+        "--from",
+        help="来源：target=读 adsearch 文档（默认）/ local=本地文件或目录（含 .exe/.msi 走 wine）/ aur=AUR 提取自己构建",
+    ),
+) -> None:
+    """高危命令：把非 Arch 生态的软件包（deb/npm/源码/wine 的 .exe）转成 pacman 包并安装；或从 AUR 提取上游源码自己构建。"""
     from .commands import adinstall as adinstall_cmd
 
-    adinstall_cmd.run(pkg)
+    adinstall_cmd.run(pkg, source=source)
 
 
 @app.command()

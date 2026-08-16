@@ -17,8 +17,8 @@ from ..sources import aur, flatpak, official
 
 def run(query: str) -> None:
     cfg = load()
-    priority = cfg.get("channel_priority", ["official", "flatpak", "aur"])
     sources = cfg.get("sources", {})
+    priority = sources.get("channel_priority", ["official", "flatpak", "aur"])
     max_rows = int((cfg.get("ui") or {}).get("search_max_rows", 50))
     sort_mode = (cfg.get("ui") or {}).get("search_sort", "relevance")
 
